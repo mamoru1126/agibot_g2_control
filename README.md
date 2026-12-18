@@ -39,16 +39,27 @@ GDK 4.2.5 にはトルクを直接指令する API がありません。そこ�
 | `config/g2_bread_to_toaster.yaml` | すべての設定 (カメラ、トースター位置、把持パラメータ、シーン) |
 | `sim/isaac/run_g2_toaster_scene.py` | Isaac Sim 6.2 のシーン (ロボット、テーブル、パン、トースター、カメラ、ROS 2) |
 | `scripts/setup_g2_model.sh` | Isaac Sim 用のメッシュ付き URDF を生成 |
+| `compose.yaml`, `docker/` | Docker 構成 (Isaac Sim 公式コンテナ + ROS 2 Jazzy のビルド・実行用コンテナ) |
 | `third_party/g2_description` | G2 の URDF (運動学・動力学のみ、Apache-2.0) |
 | `docs/` | 計画書、Isaac Sim と実機の手順 |
 
 ## ビルドとテスト
 
-Ubuntu 22.04 + ROS 2 Humble を想定しています。
+**Ubuntu 26.04 など、ROS 2 を直接入れられないホスト**では Docker を使います
+(初回の準備は [docs/isaac_sim.md](docs/isaac_sim.md) の手順 1〜2)。
 
 ```bash
-sudo apt install ros-humble-pinocchio libopencv-dev libyaml-cpp-dev libgtest-dev libeigen3-dev cmake g++
-source /opt/ros/humble/setup.bash
+docker compose build ros
+docker compose run --rm ros cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+docker compose run --rm ros cmake --build build -j
+docker compose run --rm ros ctest --test-dir build --output-on-failure
+```
+
+**Ubuntu 22.04 (ROS 2 Humble) / 24.04 (Jazzy)** なら直接ビルドできます。下は Jazzy の例です (Humble は `jazzy` を `humble` に)。
+
+```bash
+sudo apt install ros-jazzy-pinocchio libopencv-dev libyaml-cpp-dev libgtest-dev libeigen3-dev cmake g++
+source /opt/ros/jazzy/setup.bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
@@ -68,7 +79,7 @@ GDK のヘッダとライブラリはこのリポジトリに含めていませ�
 
 ## 実行
 
-モック (物理エンジンなし。カメラ画像はレイキャストで生成):
+モック (物理エンジンなし。カメラ画像はレイキャストで生成)。Docker の場合は先頭に `docker compose run --rm ros` を付けます。
 
 ```bash
 ./build/g2_bread_to_toaster_mock
@@ -78,7 +89,7 @@ GDK のヘッダとライブラリはこのリポジトリに含めていませ�
 `--bun-offset DX DY` でパンの位置を設定ファイルの値からずらせます。共通オプション:
 `--config PATH`、`--verbose`、`--no-wrist-camera` (手先カメラでの補正をしない)。
 
-- Isaac Sim: [docs/isaac_sim.md](docs/isaac_sim.md)
+- Isaac Sim (Ubuntu 26.04 + Docker): [docs/isaac_sim.md](docs/isaac_sim.md)
 - 実機: [docs/real_robot.md](docs/real_robot.md)
 - 設計と計画: [docs/plan.md](docs/plan.md)
 

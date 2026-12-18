@@ -4,9 +4,10 @@
 #   AgibotTech/genie_sim_robot_model (Apache-2.0) を固定コミットで取得し、xacro で URDF を作り、
 #   package:// のメッシュパスを絶対パスに書き換えます。出力先: build/g2_model/g2_crs_omnipicker.urdf
 #
-# 使い方 (ROS 2 Humble を source した端末で):
-#   source /opt/ros/humble/setup.bash
-#   scripts/setup_g2_model.sh            # 出力先を変える場合は第 1 引数にディレクトリを指定
+# 使い方 (リポジトリの直下で):
+#   docker compose run --rm ros scripts/setup_g2_model.sh   # Docker (Ubuntu 26.04 など)
+#   scripts/setup_g2_model.sh                                # ROS 2 (Humble / Jazzy) を source した端末
+# 出力先を変える場合は第 1 引数にディレクトリを指定します。
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,7 +21,7 @@ XACRO_FILE="${SRC}/robots/genie/g2/g2_crs_omnipicker.urdf.xacro"
 OUT_URDF="${OUT_DIR}/g2_crs_omnipicker.urdf"
 
 if ! command -v xacro >/dev/null 2>&1; then
-  echo "xacro が見つかりません。ROS 2 Humble を source してください (未導入なら: sudo apt install ros-humble-xacro)" >&2
+  echo "xacro が見つかりません。ROS 2 を source するか、docker compose run --rm ros で実行してください" >&2
   exit 1
 fi
 

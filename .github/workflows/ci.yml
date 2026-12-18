@@ -5,6 +5,44 @@ on:
   pull_request:
 
 jobs:
+  # Ubuntu 26.04 などで使う Docker 構成 (compose.yaml の ros サービス = ROS 2 Jazzy) を検証する
+  docker-jazzy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write .env (container user = runner user)
+        run: |
+          echo "HOST_UID=$(id -u)" >> .env
+          echo "HOST_GID=$(id -g)" >> .env
+
+      - name: Validate compose.yaml
+        run: docker compose config --quiet
+
+      - name: Build the ROS 2 Jazzy image
+        run: docker compose build ros
+
+      - name: Generate the Isaac Sim robot model (xacro)
+        run: docker compose run --rm ros scripts/setup_g2_model.sh
+
+      - name: Configure (mock + Isaac Sim backend + GDK stub)
+        run: docker compose run --rm ros cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DG2_WITH_ROS2=ON -DG2_GDK_STUB=ON
+
+      - name: Build
+        run: docker compose run --rm ros cmake --build build -j 4
+
+      - name: Test
+        run: docker compose run --rm ros ctest --test-dir build --output-on-failure
+
+      - name: Mock run
+        run: docker compose run --rm ros ./build/g2_bread_to_toaster_mock
+
+      - name: Shell syntax check
+        run: |
+          bash -n docker/prepare_host.sh
+          bash -n docker/isaac/run_scene.sh
+          bash -n scripts/setup_g2_model.sh
+
   build-and-test:
     runs-on: ubuntu-22.04
     container: ros:humble

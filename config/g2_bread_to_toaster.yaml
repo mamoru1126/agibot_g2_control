@@ -170,6 +170,7 @@ isaac:
   robot_urdf: ../build/g2_model/g2_crs_omnipicker.urdf   # scripts/setup_g2_model.sh が生成
   physics_hz: 240
   render_hz: 60
+  camera_frame_skip: 5            # カメラ画像は (N+1) フレームに 1 回だけ配信 (60 Hz 描画なら 10 Hz)
   gripper_stiffness: 50.0         # [N m/rad] グリッパ主関節と従属関節のドライブ (未調整の目安値)
   gripper_damping: 2.0            # [N m s/rad]
   gripper_max_force: 3.0          # [N m] 指の把持力の上限

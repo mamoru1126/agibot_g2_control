@@ -1,0 +1,63 @@
+# Isaac Sim 6.2 と C++ アプリを Docker で動かす構成 (Ubuntu 26.04 など、ROS 2 をホストに入れない環境向け)。
+# 手順は docs/isaac_sim.md を参照してください。すべてリポジトリの直下で実行します。
+#   ros   : C++ アプリのビルドと実行、Isaac Sim 用 URDF の生成 (ROS 2 Jazzy)
+#   isaac : Isaac Sim 公式コンテナでシーンを起動 (同梱の ROS 2 Jazzy ライブラリを使用)
+# 設定は .env に書きます (docker/prepare_host.sh が HOST_UID / HOST_GID を書き込みます)。
+name: agibot-g2
+
+x-ros-env: &ros-env
+  ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+  RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+  # コンテナ間は共有メモリではなく UDP で通信する (docker/fastdds.xml)
+  FASTRTPS_DEFAULT_PROFILES_FILE: /fastdds.xml
+  FASTDDS_DEFAULT_PROFILES_FILE: /fastdds.xml
+
+services:
+  ros:
+    build:
+      context: docker/ros
+      args:
+        ROS_DISTRO: jazzy
+        USER_UID: ${HOST_UID:-1000}
+        USER_GID: ${HOST_GID:-1000}
+    image: agibot-g2-ros:jazzy
+    network_mode: host
+    working_dir: /work
+    environment:
+      <<: *ros-env
+    volumes:
+      - .:/work
+      - ./docker/fastdds.xml:/fastdds.xml:ro
+
+  isaac:
+    image: ${ISAAC_SIM_IMAGE:-nvcr.io/nvidia/isaac-sim:6.2.0}
+    network_mode: host
+    user: "1234:1234"
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["bash", "/work/docker/isaac/run_scene.sh"]
+    command: ["--headless"]
+    environment:
+      <<: *ros-env
+      # NVIDIA Isaac Sim の EULA に同意する場合だけ .env に ACCEPT_EULA=Y を書いてください
+      ACCEPT_EULA: ${ACCEPT_EULA:-}
+      G2_USD_CACHE: /isaac-sim/g2_usd
+    volumes:
+      - .:/work:ro
+      - ./docker/fastdds.xml:/fastdds.xml:ro
+      - ${HOME}/docker/isaac-sim/cache/main:/isaac-sim/.cache:rw
+      - ${HOME}/docker/isaac-sim/cache/computecache:/isaac-sim/.nv/ComputeCache:rw
+      - ${HOME}/docker/isaac-sim/cache/kit:/isaac-sim/kit/cache:rw
+      - ${HOME}/docker/isaac-sim/logs:/isaac-sim/.nvidia-omniverse/logs:rw
+      - ${HOME}/docker/isaac-sim/config:/isaac-sim/.nvidia-omniverse/config:rw
+      - ${HOME}/docker/isaac-sim/data:/isaac-sim/.local/share/ov/data:rw
+      - ${HOME}/docker/isaac-sim/pkg:/isaac-sim/.local/share/ov/pkg:rw
+      - ${HOME}/docker/isaac-sim/hub:/var/cache/hub:rw
+      - ${HOME}/docker/isaac-sim/g2_usd:/isaac-sim/g2_usd:rw
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

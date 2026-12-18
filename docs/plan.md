@@ -11,7 +11,7 @@
 | 重力補償 | 実機はロボット側コントローラ。シミュレータは Pinocchio の g(q) をフィードフォワードとして加える |
 | 対象物 | 丸パン (シミュレーションでは直径 68 mm、高さ 52 mm、40 g のドーム形) |
 | トースター | Panasonic NT-D700-K。外形 W341 × D328 × H269 mm、庫内 W260 × D250 × H95 mm。扉は開いている前提 |
-| シミュレータ | Isaac Sim 6.2 (Ubuntu 22.04 + ROS 2 Humble)。RTX 5070 Ti / RTX 6000 Ada を想定 |
+| シミュレータ | Isaac Sim 6.2。ホストは Ubuntu 26.04 で、Isaac Sim 公式コンテナと ROS 2 Jazzy のコンテナで動かす。RTX 5070 Ti / RTX 6000 Ada を想定 |
 | GDK 付属シミュレータ | 使わない |
 | 手先深度 | GDK の develop モードで有効化してよい。使えないときは頭カメラだけで続行 |
 
@@ -85,6 +85,8 @@
 - **Isaac Sim 6.2**: `sim/isaac/run_g2_toaster_scene.py` がシーンを作り、ROS 2 で関節状態とカメラ画像を出します。
   C++ アプリ (`g2_bread_to_toaster_isaac`) が G2 コントローラを模擬し、関節目標と重力トルクを送ります。
   ランチャーはそれを物理ステップごとに関節ドライブ (位置目標 + 作用トルク) として与えます。
+  Ubuntu 26.04 では Isaac Sim 公式コンテナ (中身は 24.04、同梱の ROS 2 Jazzy) と、
+  C++ アプリ用の ROS 2 Jazzy コンテナを `compose.yaml` で動かします。DDS はコンテナ間で UDP のみ。
 
 ## 8. テスト
 

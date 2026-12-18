@@ -373,7 +373,7 @@ std::optional<BunDetection> BreadToToasterTask::detect(CameraId camera, std::str
       return std::nullopt;
     }
     RgbdFrame frame;
-    if (!robot_.captureRgbd(camera, frame, 2.0)) {
+    if (!robot_.captureRgbd(camera, frame, 5.0)) {
       reason = std::string(cameraName(camera)) + " カメラの画像を取得できません";
       G2_WARN(reason << " (試行 " << attempt << ")");
       continue;

@@ -6,10 +6,12 @@ Builds the scene (G2 with OmniPicker grippers, table, round bun, NT-D700-like ov
 door open, head / left-wrist RGB-D cameras), publishes it over ROS 2 and applies the joint commands
 of the C++ application (g2_bread_to_toaster_isaac).
 
-Run with the Python bundled with Isaac Sim (3.12), in a terminal where system ROS 2 is NOT sourced;
-Isaac Sim then uses its bundled Humble libraries and Fast DDS:
+Run with the Python bundled with Isaac Sim (3.12), without sourcing a system ROS 2 installation:
+Isaac Sim then loads its bundled ROS 2 libraries (Humble on Ubuntu 22.04, Jazzy on 24.04 and in the
+official container) and Fast DDS.
 
-    ~/isaacsim/python.sh sim/isaac/run_g2_toaster_scene.py --config config/g2_bread_to_toaster.yaml
+    docker compose run --rm isaac                                   # official container (docs/isaac_sim.md)
+    ~/isaacsim/python.sh sim/isaac/run_g2_toaster_scene.py          # workstation install
 
 ROS 2 interface (prefix = sim.topic_prefix, default /g2_sim):
     /clock                                  rosgraph_msgs/Clock
@@ -41,10 +43,14 @@ def parse_args():
     p.add_argument("--urdf", default=None, help="robot URDF with meshes (default: isaac.robot_urdf)")
     p.add_argument("--robot-usd", default=None, help="use an already converted robot USD")
     p.add_argument("--usd-cache", default=os.path.join(REPO, "build", "g2_usd"), help="URDF->USD output folder")
-    p.add_argument("--headless", action="store_true")
+    p.add_argument("--headless", action="store_true", help="run without a window")
+    p.add_argument("--livestream", action="store_true",
+                   help="headless with WebRTC livestream (Isaac Sim WebRTC Streaming Client, 127.0.0.1)")
     p.add_argument("--physics-hz", type=float, default=None)
     p.add_argument("--render-hz", type=float, default=None)
     p.add_argument("--bun-offset", type=float, nargs=2, default=(0.0, 0.0), metavar=("DX", "DY"))
+    p.add_argument("--camera-skip", type=int, default=None,
+                   help="publish camera topics every N+1 rendered frames (default: isaac.camera_frame_skip)")
     return p.parse_args()
 
 
@@ -52,7 +58,11 @@ ARGS = parse_args()
 
 from isaacsim import SimulationApp  # noqa: E402
 
-simulation_app = SimulationApp({"headless": ARGS.headless})
+if ARGS.livestream:  # same settings as standalone_examples/api/isaacsim.simulation_app/livestream.py
+    simulation_app = SimulationApp({"width": 1280, "height": 720, "window_width": 1920, "window_height": 1080,
+                                    "headless": True, "hide_ui": False})
+else:
+    simulation_app = SimulationApp({"headless": ARGS.headless})
 
 import numpy as np  # noqa: E402
 import omni.graph.core as og  # noqa: E402
@@ -66,12 +76,15 @@ except ImportError:  # pragma: no cover
 from isaacsim.core.utils.extensions import enable_extension  # noqa: E402
 from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade  # noqa: E402
 
-for _ext in ("isaacsim.ros2.core", "isaacsim.ros2.bridge", "isaacsim.ros2.nodes", "isaacsim.sensors.physics",
-             "isaacsim.sensors.physics.nodes", "isaacsim.core.nodes", "isaacsim.asset.importer.urdf"):
+for _ext in ("isaacsim.ros2.core", "isaacsim.ros2.bridge", "isaacsim.ros2.nodes", "isaacsim.sensors.physics.nodes",
+             "isaacsim.core.nodes", "isaacsim.asset.importer.urdf"):
     try:
         enable_extension(_ext)
     except Exception:  # noqa: BLE001  (an extension that does not exist in this release is skipped)
         pass
+if ARGS.livestream:
+    simulation_app.set_setting("/app/window/drawMouse", True)
+    enable_extension("omni.kit.livestream.app")
 simulation_app.update()
 
 from isaacsim.core.api import World  # noqa: E402
@@ -102,6 +115,7 @@ SCENE = CFG.get("scene", {}) or {}
 PREFIX = SIM.get("topic_prefix", "/g2_sim")
 PHYSICS_HZ = ARGS.physics_hz or float(ISAAC.get("physics_hz", 240))
 RENDER_HZ = ARGS.render_hz or float(ISAAC.get("render_hz", 60))
+CAMERA_SKIP = ARGS.camera_skip if ARGS.camera_skip is not None else int(ISAAC.get("camera_frame_skip", 5))
 
 
 def resolve(path):
@@ -480,7 +494,12 @@ def build_graph(art_root, cameras):
         {"graph_path": GRAPH, "evaluator_name": "execution"},
         {keys.CREATE_NODES: nodes, keys.CONNECT: connect, keys.SET_VALUES: values},
     )
-    for attr, value in (("SubscribeCommand.inputs:queueSize", 1), ("SubscribeGains.inputs:queueSize", 1)):
+    optional = [("SubscribeCommand.inputs:queueSize", 1), ("SubscribeGains.inputs:queueSize", 1)]
+    # Images are large (about 1 MB each): publish them at a reduced rate, the task only needs a few frames.
+    for name, _, _, _ in cameras:
+        for node in (f"Rgb_{name}", f"Depth_{name}", f"Info_{name}"):
+            optional.append((f"{node}.inputs:frameSkipCount", max(0, CAMERA_SKIP)))
+    for attr, value in optional:
         try:
             og.Controller.set(og.Controller.attribute(f"{GRAPH}/{attr}"), value)
         except Exception as exc:  # noqa: BLE001
@@ -646,7 +665,7 @@ def main():
                 log(f"drive gains updated: kp={np.round(kps, 1).tolist()} kd={np.round(kds, 2).tolist()}")
 
     world.add_physics_callback("g2_drive", on_physics_step)
-    log("ready: start g2_bread_to_toaster_isaac in a ROS 2 (Humble) terminal")
+    log("ready: start g2_bread_to_toaster_isaac (see docs/isaac_sim.md)")
     while simulation_app.is_running():
         world.step(render=True)
     simulation_app.close()
