@@ -139,8 +139,7 @@ links:
       - ../meshes/collision/omnipicker/outer_link2.STL
 # 形の上で常に接している (または接していてよい) 組。ここに無い組はすべて検査する
 allowed_pairs:
-  - [arm_l_link1, body_link5]    # 肩の取り付け部 (常に約 4 mm)
-  - [arm_l_link2, body_link5]
+  - [arm_l_link1, body_link5]    # 肩の取り付け部: 関節 1 の軸上の球が胴体の凸包に常に約 38 mm 入る (姿勢によらない)
   - [arm_l_link1, arm_l_link2]   # 隣り合うリンク
   - [arm_l_link2, arm_l_link3]
   - [arm_l_link3, arm_l_link4]
@@ -150,3 +149,10 @@ allowed_pairs:
   - [arm_l_link6, arm_l_link7]
   - [arm_l_link6, gripper]       # 手首とグリッパ (常に約 18 mm)
   - [arm_l_link7, gripper]
+# パディングと計画マージンを使わず、衝突形状そのもののすき間で調べる組 (clearance: 計画で残すすき間 [m])。
+# 肩の第 2 リンクは胴体の凸包から常に 12.1 mm 以内にあり (左腕のランダム姿勢 1500 個)、パディング
+# (計 16 mm) を付けると常に重なる。一方、関節 2 を大きく振ると最大 26 mm 重なる (21 % の姿勢) ので、
+# 許容ペアにすると胴体への接触を見逃す (scripts/analyze_physx_self_collision.py、log/2026-12-18-g2-self-collision.md)。
+contact_pairs:
+  - links: [arm_l_link2, body_link5]
+    clearance: 0.003

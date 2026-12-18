@@ -14,6 +14,8 @@ RUN apt-get update \
       ros-${ROS_DISTRO}-web-video-server \
       libopencv-dev \
       ffmpeg \
+      python3-scipy \
+      python3-yaml \
       libyaml-cpp-dev \
       libgtest-dev \
       libeigen3-dev \

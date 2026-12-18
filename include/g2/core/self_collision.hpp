@@ -9,6 +9,12 @@
 //
 // Every shape is inflated by a padding (see the YAML file) so that it also covers the visual mesh
 // of its link; check() reports the smallest clearance between inflated shapes.
+//
+// Contact pairs (YAML contact_pairs) are pairs that stay so close by design that their padded
+// shapes always overlap (the upper arm at the shoulder and the torso), but that can still really
+// collide. They are checked without padding: with a planning margin set (planner), they report
+// (shape clearance - their required clearance + margin), so that the planner's margin test checks
+// the required clearance; otherwise (contact detection of the mock) the plain shape clearance.
 #pragma once
 
 #include "g2/core/geometry.hpp"
@@ -70,6 +76,10 @@ struct SelfCollisionResult {
   std::string body_a;               // moving body
   std::string body_b;               // other body
   Eigen::Vector3d point = Eigen::Vector3d::Zero();  // world point near the closest approach
+  // Contact pair (see above): clearance between the shapes without padding and the required one.
+  bool contact_pair = false;
+  double shape_clearance = std::numeric_limits<double>::infinity();
+  double required_clearance = 0.0;
   bool collides(double margin = 0.0) const { return clearance < margin; }
 };
 
@@ -112,6 +122,12 @@ class SelfCollisionModel {
   double hullPadding() const;
   std::vector<std::string> bodyNames() const;
   std::vector<std::pair<std::string, std::string>> checkedPairs() const;
+
+  // Planner mode for the contact pairs: they then report (shape clearance - required clearance +
+  // margin). Without it they report the plain shape clearance (contact detection).
+  void setPlanningMargin(double margin);
+  // Contact pairs of the file with their required clearance [m].
+  std::vector<std::pair<std::pair<std::string, std::string>, double>> contactPairs() const;
 
  private:
   struct Impl;

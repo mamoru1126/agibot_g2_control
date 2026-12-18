@@ -17,6 +17,10 @@
   - 同じコミットの URDF の `<collision>` 要素 (腕の球、胴体・頭・グリッパの衝突メッシュ) を写したもの
   - 変更点: 衝突メッシュを厳密な凸包 (qhull) に置き換え、`body_link1` の円柱を外接直方体に、
     `body_link5` の首 (可視メッシュにあり衝突メッシュに無い部分) を直方体で追加
+  - 除外する組 (`allowed_pairs`) と、膨らませずに調べる組 (`contact_pairs`) はこのリポジトリで決めたもの
+
+- `sim/isaac/physx_filtered_pairs.yaml` は、`scripts/setup_g2_model.sh` が生成する URDF の衝突形状を
+  `scripts/analyze_physx_self_collision.py` で解析した結果 (このリポジトリで作成)
 
 Isaac Sim 用のメッシュ付き URDF は `scripts/setup_g2_model.sh` が同じコミットから
 `build/g2_model/` に生成します (リポジトリには含めません)。

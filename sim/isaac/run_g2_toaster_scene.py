@@ -24,6 +24,11 @@ ROS 2 interface (prefix = sim.topic_prefix, default /g2_sim):
 
 The application never commands torque directly; the effort field carries the gravity compensation
 computed by the simulated G2 controller, mirroring the real robot (GDK 4.2.5 has no torque API).
+
+PhysX self-collision of the robot is off by default (isaac.self_collision). With --self-collision on
+the URDF is imported with allow_self_collision into its own USD cache, the reviewed link pairs of
+sim/isaac/physx_filtered_pairs.yaml are filtered (UsdPhysics.FilteredPairsAPI), and the contacts of
+the robot links are logged. --check runs staged checks without the application (docs/isaac_sim.md).
 """
 
 import argparse
@@ -42,7 +47,9 @@ def parse_args():
     p.add_argument("--config", default=os.path.join(REPO, "config", "g2_bread_to_toaster.yaml"))
     p.add_argument("--urdf", default=None, help="robot URDF with meshes (default: isaac.robot_urdf)")
     p.add_argument("--robot-usd", default=None, help="use an already converted robot USD")
-    p.add_argument("--usd-cache", default=os.path.join(REPO, "build", "g2_usd"), help="URDF->USD output folder")
+    p.add_argument("--usd-cache", default=None,
+                   help="URDF->USD output folder (default: build/g2_usd); with self-collision on, its subfolder "
+                        "self_collision")
     p.add_argument("--headless", action="store_true", help="run without a window")
     p.add_argument("--livestream", action="store_true",
                    help="headless with WebRTC livestream (Isaac Sim WebRTC Streaming Client, 127.0.0.1)")
@@ -51,10 +58,31 @@ def parse_args():
     p.add_argument("--bun-offset", type=float, nargs=2, default=(0.0, 0.0), metavar=("DX", "DY"))
     p.add_argument("--camera-skip", type=int, default=None,
                    help="publish camera topics every N+1 rendered frames (default: isaac.camera_frame_skip)")
-    return p.parse_args()
+    p.add_argument("--self-collision", choices=("on", "off"), default=None,
+                   help="PhysX self-collision of the robot (default: isaac.self_collision, off)")
+    p.add_argument("--filtered-pairs", default=os.path.join(HERE, "physx_filtered_pairs.yaml"),
+                   help="link pairs that PhysX must not collide (used with self-collision on)")
+    p.add_argument("--hull-vertex-limit", type=int, default=None,
+                   help="physxConvexHullCollision:hullVertexLimit of the robot mesh colliders (PhysX default 64, "
+                        "max 255; larger hulls are cooked into a slightly larger shape)")
+    p.add_argument("--contact-log", action="store_true",
+                   help="log the contacts of the robot links (always on with self-collision or --check)")
+    p.add_argument("--check", choices=("static", "grippers", "arm", "probe", "all"), default=None,
+                   help="staged checks without the application (sim/isaac/self_collision_checks.yaml); "
+                        "writes the --report and exits with 0 when every stage passes")
+    p.add_argument("--check-config", default=os.path.join(HERE, "self_collision_checks.yaml"))
+    p.add_argument("--report", default=None,
+                   help="JSON report: settings, attributes and contacts (--check default: <G2_REPORT_DIR or "
+                        "build/self_collision_check>/<time>-<on|off>.json)")
+    args = p.parse_args()
+    if args.hull_vertex_limit is not None and not 4 <= args.hull_vertex_limit <= 255:
+        p.error("--hull-vertex-limit must be between 4 and 255")
+    return args
 
 
 ARGS = parse_args()
+sys.path.insert(0, HERE)
+import self_collision_tools as sct  # noqa: E402  (no Isaac Sim imports)
 
 from isaacsim import SimulationApp  # noqa: E402
 
@@ -113,6 +141,12 @@ ISAAC = CFG.get("isaac", {}) or {}
 SIM = CFG.get("sim", {}) or {}
 SCENE = CFG.get("scene", {}) or {}
 PREFIX = SIM.get("topic_prefix", "/g2_sim")
+SELF_COLLISION = (ARGS.self_collision == "on") if ARGS.self_collision else bool(ISAAC.get("self_collision", False))
+CONTACT_LOG = SELF_COLLISION or ARGS.contact_log or ARGS.check is not None or ARGS.report is not None
+USD_CACHE = ARGS.usd_cache or os.path.join(REPO, "build", "g2_usd")
+if SELF_COLLISION:  # its own import (allow_self_collision), kept next to the default one
+    USD_CACHE = os.path.join(USD_CACHE, "self_collision")
+ROBOT_ROOT = "/World/G2"
 PHYSICS_HZ = ARGS.physics_hz or float(ISAAC.get("physics_hz", 240))
 RENDER_HZ = ARGS.render_hz or float(ISAAC.get("render_hz", 60))
 CAMERA_SKIP = ARGS.camera_skip if ARGS.camera_skip is not None else int(ISAAC.get("camera_frame_skip", 5))
@@ -206,44 +240,40 @@ def clean_urdf(urdf_path, out_path):
 URDF_PREPROCESS_VERSION = 5
 
 
-def convert_urdf(urdf_path, out_dir):
-    """URDF -> USD with the Isaac Sim 6.x importer; the result is cached per URDF modification time."""
+def convert_urdf(urdf_path, out_dir, allow_self_collision):
+    """URDF -> USD with the Isaac Sim 6.x importer; the result is cached per URDF modification time and
+    import settings. Returns (usd path, import settings)."""
     os.makedirs(out_dir, exist_ok=True)
     cache_file = os.path.join(out_dir, "import_cache.json")
     stamp = os.path.getmtime(urdf_path)
+    settings = {"fix_base": True, "merge_fixed_joints": False, "merge_mesh": False, "collision_from_visuals": False,
+                "allow_self_collision": bool(allow_self_collision)}
     try:
         with open(cache_file, "r", encoding="utf-8") as f:
             cache = json.load(f)
         if (cache.get("urdf") == urdf_path and cache.get("mtime") == stamp and
                 cache.get("preprocess_version") == URDF_PREPROCESS_VERSION and
-                os.path.isfile(cache.get("usd", ""))):
-            log(f"cached robot USD: {cache['usd']}")
-            return cache["usd"]
+                cache.get("import_settings") == settings and os.path.isfile(cache.get("usd", ""))):
+            log(f"cached robot USD: {cache['usd']} (import settings {settings})")
+            return cache["usd"], settings
     except (OSError, ValueError):
         pass
 
     from isaacsim.asset.importer.urdf import URDFImporter, URDFImporterConfig
 
     cleaned = clean_urdf(urdf_path, os.path.join(out_dir, "g2_sim.urdf"))
-    config = URDFImporterConfig(
-        urdf_path=cleaned,
-        usd_path=out_dir,
-        fix_base=True,
-        merge_fixed_joints=False,
-        merge_mesh=False,
-        collision_from_visuals=False,
-        allow_self_collision=False,
-    )
+    config = URDFImporterConfig(urdf_path=cleaned, usd_path=out_dir, **settings)
     usd_path = URDFImporter(config).import_urdf()
-    log(f"URDF -> USD: {usd_path}")
+    log(f"URDF -> USD: {usd_path} (import settings {settings})")
     with open(cache_file, "w", encoding="utf-8") as f:
         json.dump({
             "urdf": urdf_path,
             "mtime": stamp,
             "preprocess_version": URDF_PREPROCESS_VERSION,
+            "import_settings": settings,
             "usd": usd_path,
         }, f)
-    return usd_path
+    return usd_path, settings
 
 
 def reference_robot(stage, usd_path, prim_path):
@@ -330,6 +360,126 @@ def mimic_followers(urdf_path, master):
 
 def has_physx_mimic(prim):
     return any("MimicJoint" in s and "Newton" not in s for s in prim.GetAppliedSchemas())
+
+
+# --------------------------------------------------------------------------- self-collision
+def owning_body(prim):
+    while prim and prim.IsValid():
+        if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+            return prim
+        prim = prim.GetParent()
+    return None
+
+
+def inspect_robot(stage, art_root):
+    """Collision-related attributes of the robot as composed on the stage (logged and reported)."""
+    root = stage.GetPrimAtPath(ROBOT_ROOT)
+    art = stage.GetPrimAtPath(art_root)
+    bodies, colliders_of, approximations, hull_limits = [], {}, {}, {}
+    joints, filtered, parent_child, outside, collision_enabled = 0, [], [], [], []
+    for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)):
+        if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+            bodies.append(prim.GetName())
+        if prim.HasAPI(UsdPhysics.CollisionAPI):
+            body = owning_body(prim)
+            name = body.GetName() if body else "(no rigid body)"
+            colliders_of[name] = colliders_of.get(name, 0) + 1
+            if prim.HasAPI(UsdPhysics.MeshCollisionAPI):
+                kind = str(UsdPhysics.MeshCollisionAPI(prim).GetApproximationAttr().Get())
+            else:
+                kind = prim.GetTypeName()
+            approximations[kind] = approximations.get(kind, 0) + 1
+            if prim.HasAPI(PhysxSchema.PhysxConvexHullCollisionAPI):
+                limit = PhysxSchema.PhysxConvexHullCollisionAPI(prim).GetHullVertexLimitAttr().Get()
+                hull_limits[str(limit)] = hull_limits.get(str(limit), 0) + 1
+        if prim.IsA(UsdPhysics.Joint):
+            joints += 1
+            joint = UsdPhysics.Joint(prim)
+            ends = [t.name for t in joint.GetBody0Rel().GetTargets()[:1] + joint.GetBody1Rel().GetTargets()[:1]]
+            if joint.GetCollisionEnabledAttr().Get():
+                collision_enabled.append(prim.GetName())
+            if len(ends) == 2:
+                if joint.GetExcludeFromArticulationAttr().Get():
+                    outside.append([prim.GetName()] + ends)
+                else:
+                    parent_child.append(ends)
+        if prim.HasAPI(UsdPhysics.FilteredPairsAPI):
+            for target in UsdPhysics.FilteredPairsAPI(prim).GetFilteredPairsRel().GetTargets():
+                filtered.append([prim.GetName(), target.name])
+    # Parent/child pairs are known only after all colliders are counted.
+    parent_child = [p for p in parent_child if p[0] in colliders_of and p[1] in colliders_of]
+    enabled, authored = None, False
+    if art.HasAPI(PhysxSchema.PhysxArticulationAPI):
+        attr = PhysxSchema.PhysxArticulationAPI(art).GetEnabledSelfCollisionsAttr()
+        enabled, authored = attr.Get(), attr.HasAuthoredValue()
+    return {
+        "articulation_root": art_root,
+        "enabled_self_collisions": enabled,
+        "enabled_self_collisions_authored": authored,
+        "rigid_bodies": len(bodies),
+        "bodies_with_colliders": len([b for b in colliders_of if b != "(no rigid body)"]),
+        "colliders": sum(colliders_of.values()),
+        "collider_approximations": approximations,
+        "hull_vertex_limits": hull_limits,
+        "joints": joints,
+        "joints_with_collision_enabled": collision_enabled,
+        "joints_excluded_from_articulation": outside,
+        "parent_child_pairs_with_colliders": parent_child,
+        "filtered_pairs": filtered,
+    }
+
+
+def apply_filtered_pairs(stage, entries):
+    """Filters the reviewed link pairs on the rigid bodies of the robot (fails if one is missing)."""
+    names = {n for e in entries for n in e["links"]}
+    links = find_prims_by_name(stage, ROBOT_ROOT, names)
+    missing = sorted(n for n in names if n not in links or not links[n].HasAPI(UsdPhysics.RigidBodyAPI))
+    if missing:
+        raise RuntimeError(f"filtered-pair links are not rigid bodies of the robot: {missing}")
+    for e in entries:
+        a, b = (links[n] for n in e["links"])
+        UsdPhysics.FilteredPairsAPI.Apply(a).CreateFilteredPairsRel().AddTarget(b.GetPath())
+    return [e["links"] for e in entries]
+
+
+def set_hull_vertex_limit(stage, limit):
+    changed, skipped = 0, 0
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(ROBOT_ROOT), Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate)):
+        if not prim.HasAPI(UsdPhysics.MeshCollisionAPI):
+            continue
+        if prim.IsInstanceProxy():
+            skipped += 1
+            continue
+        PhysxSchema.PhysxConvexHullCollisionAPI.Apply(prim).CreateHullVertexLimitAttr(int(limit))
+        changed += 1
+    log(f"hullVertexLimit {limit} on {changed} mesh colliders" + (f", {skipped} instance proxies skipped" if skipped else ""))
+
+
+def enable_contact_reports(stage):
+    count = 0
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(ROBOT_ROOT)):
+        if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+            PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr(0.0)
+            count += 1
+    return count
+
+
+def vector_norm(v):
+    try:
+        return math.sqrt(float(v.x) ** 2 + float(v.y) ** 2 + float(v.z) ** 2)
+    except AttributeError:
+        return math.sqrt(sum(float(c) ** 2 for c in v))
+
+
+def write_report(path, report):
+    text = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False, default=str)
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+        log(f"report: {path}")
+    except OSError as exc:  # e.g. a read-only mount: keep the content in the log
+        log(f"cannot write the report {path} ({exc}); its content follows\n{text}")
 
 
 # --------------------------------------------------------------------------- scene objects
@@ -535,6 +685,59 @@ def read_output(node, attr):
     return [] if value is None else list(value)
 
 
+# --------------------------------------------------------------------------- staged checks
+def run_checks(world, robot, index, master, followers, software_mimic, right_master, right_followers,
+               right_software, open_pos, init, state):
+    """Staged self-collision checks without the application (--check). Returns the stage results."""
+    checks = sct.load_checks(ARGS.check_config)
+    closed = float(CFG["gripper"].get("sim_scale", 1.0)) * float(CFG["gripper"]["closed_position"]) + \
+        float(CFG["gripper"].get("sim_offset", 0.0))
+    stages = sct.build_stages(checks, init, master, right_master, open_pos, closed)
+    if ARGS.check != "all":
+        stages = [st for st in stages if st.name == ARGS.check]
+    names = list(robot.dof_names)
+    results = []
+    for stage in stages:
+        monitor = sct.StageMonitor(stage, checks, ROBOT_ROOT)
+        state["monitor"] = monitor
+        log(f"check {stage.name}: {stage.description} ({stage.duration:.1f} s)")
+        steps = int(math.ceil(stage.duration * PHYSICS_HZ))
+        for k in range(steps + 1):
+            t = k / PHYSICS_HZ
+            targets = stage.targets(t)
+            commanded = dict(targets)
+            for joint_names, source, table in ((software_mimic, master, followers),
+                                               (right_software, right_master, right_followers)):
+                for f in joint_names:
+                    mult, off = table[f]
+                    commanded[f] = mult * targets[source] + off
+            idx = [index[n] for n in commanded if n in index]
+            robot.apply_action(ArticulationAction(joint_positions=np.array([commanded[n] for n in commanded if n in index]),
+                                                  joint_indices=np.array(idx)))
+            state["stage_time"] = t
+            world.step(render=False)
+            efforts = None
+            try:
+                efforts = robot._articulation_view.get_measured_joint_efforts()[0]  # noqa: SLF001
+            except Exception:  # noqa: BLE001
+                pass
+            monitor.record(t, names, robot.get_joint_positions(), robot.get_joint_velocities(), targets, efforts)
+            if monitor.stopped:
+                break
+        result = monitor.result()
+        results.append(result)
+        state["monitor"] = None
+        verdict = "OK" if result["ok"] else "NG"
+        log(f"check {stage.name}: {verdict}, final arm error {result['final_arm_error_rad']} rad, "
+            f"self contacts {sum(1 for c in result['self_contacts'] if c['touching'])}")
+        for line in result["failures"] + result["notes"]:
+            log(f"  {line}")
+        if monitor.stopped:
+            log("check: stopped, the remaining stages are skipped")
+            break
+    return results
+
+
 # --------------------------------------------------------------------------- main
 def main():
     omni.usd.get_context().new_stage()
@@ -557,25 +760,40 @@ def main():
     # Robot.
     urdf = ARGS.urdf or resolve(ISAAC.get("robot_urdf", "../build/g2_model/g2_crs_omnipicker.urdf"))
     robot_usd = ARGS.robot_usd
+    import_settings = None
     if robot_usd is None:
         if not os.path.isfile(urdf):
             log(f"URDF not found: {urdf}\n  run scripts/setup_g2_model.sh first (see docs/isaac_sim.md)")
-            sys.exit(1)
-        robot_usd = convert_urdf(urdf, ARGS.usd_cache)
-    reference_robot(stage, robot_usd, "/World/G2")
+            return 1
+        robot_usd, import_settings = convert_urdf(urdf, USD_CACHE, SELF_COLLISION)
+    reference_robot(stage, robot_usd, ROBOT_ROOT)
     simulation_app.update()
-    art_root = articulation_root(stage, "/World/G2")
+    art_root = articulation_root(stage, ROBOT_ROOT)
+    asset_settings = inspect_robot(stage, art_root)  # as imported, before the launcher's settings
+    art_api = PhysxSchema.PhysxArticulationAPI.Apply(stage.GetPrimAtPath(art_root))
+    # Without self-collision the C++ planner alone keeps the arm away from the body. With it, PhysX
+    # collides every pair of links except parent/child and the reviewed filtered pairs.
+    art_api.CreateEnabledSelfCollisionsAttr(SELF_COLLISION)
     try:  # more solver iterations for stable finger contacts
-        art_api = PhysxSchema.PhysxArticulationAPI.Apply(stage.GetPrimAtPath(art_root))
-        # OmniPicker mimic/loop mechanics destabilize broad PhysX self-collision in this USD.
-        # The C++ trajectory checker performs the conservative self-collision filtering instead.
-        art_api.CreateEnabledSelfCollisionsAttr(False)
         art_api.CreateSolverPositionIterationCountAttr(32)
         art_api.CreateSolverVelocityIterationCountAttr(4)
     except Exception as exc:  # noqa: BLE001
         log(f"articulation solver settings skipped: {exc}")
-    joints = joint_prims(stage, "/World/G2")
-    log(f"articulation root {art_root}, {len(joints)} joints")
+    filtered = []
+    if SELF_COLLISION:
+        filtered = apply_filtered_pairs(stage, sct.load_filtered_pairs(ARGS.filtered_pairs))
+    if ARGS.hull_vertex_limit is not None:
+        set_hull_vertex_limit(stage, ARGS.hull_vertex_limit)
+    contact_bodies = enable_contact_reports(stage) if CONTACT_LOG else 0
+    settings = inspect_robot(stage, art_root)
+    joints = joint_prims(stage, ROBOT_ROOT)
+    log(f"articulation root {art_root}, {len(joints)} joints, {settings['rigid_bodies']} rigid bodies, "
+        f"{settings['colliders']} colliders {settings['collider_approximations']}")
+    log(f"self-collision: {'on' if SELF_COLLISION else 'off'} (asset {asset_settings['enabled_self_collisions']}, "
+        f"stage {settings['enabled_self_collisions']}), filtered pairs {len(settings['filtered_pairs'])} "
+        f"(asset {len(asset_settings['filtered_pairs'])}), parent/child pairs with colliders "
+        f"{len(settings['parent_child_pairs_with_colliders'])}, joints outside the articulation "
+        f"{len(settings['joints_excluded_from_articulation'])}, contact reports on {contact_bodies} bodies")
 
     gripper = CFG["gripper"]
     master = gripper.get("sim_joint", "idx31_gripper_l_inner_joint1")
@@ -591,7 +809,7 @@ def main():
     right_pos = init.setdefault(right_master, 0.0)
     for name, (mult, off) in right_followers.items():
         init[name] = mult * right_pos + off
-    software_mimic = []
+    software_mimic, right_software, physx_mimic = [], [], []
     # Hold the arm until the application sends gains; keep the right gripper at safe finger gains.
     for name, prim in joints.items():
         if name == master:
@@ -600,22 +818,26 @@ def main():
             mult, off = followers[name]
             init[name] = mult * open_pos + off
             if has_physx_mimic(prim):
+                physx_mimic.append(name)
                 continue
             set_drive(prim, g_kp, g_kd, max_force=g_max, target_si=init[name])
             software_mimic.append(name)
         elif name == right_master:
             set_drive(prim, g_kp, g_kd, max_force=g_max, target_si=right_pos)
         elif name in right_followers:
-            if not has_physx_mimic(prim):
-                set_drive(prim, g_kp, g_kd, max_force=g_max, target_si=init[name])
+            if has_physx_mimic(prim):
+                physx_mimic.append(name)
+                continue
+            set_drive(prim, g_kp, g_kd, max_force=g_max, target_si=init[name])
+            right_software.append(name)
         else:  # left arm (until the app connects), waist, head, and right arm
             set_drive(prim, 2.0e4, 2.0e2, max_force=1.0e6, target_si=init.get(name, 0.0))
-    if software_mimic:
-        log(f"gripper followers driven in software: {software_mimic}")
+    if software_mimic or right_software:
+        log(f"gripper followers driven in software: {software_mimic + right_software}")
 
     # Cameras on the head and on the left flange.
-    links = find_prims_by_name(stage, "/World/G2", {CFG["cameras"]["head"]["parent_frame"],
-                                                     CFG["cameras"]["hand_left"]["parent_frame"]})
+    links = find_prims_by_name(stage, ROBOT_ROOT, {CFG["cameras"]["head"]["parent_frame"],
+                                                   CFG["cameras"]["hand_left"]["parent_frame"]})
     cameras = []
     for name in ("head", "hand_left"):
         cam_cfg = CFG["cameras"][name]
@@ -644,104 +866,191 @@ def main():
     build_bun(stage)
     build_graph(art_root, cameras)
 
+    # Contacts of the robot links: the PhysX contact report of the previous step, read at every
+    # physics step (polling; the event subscription does not fire in every app setup).
+    state = {"gains": None, "step": 0, "monitor": None, "stage_time": 0.0}
+    contacts = sct.ContactLog(ROBOT_ROOT)
+    physx_sim = None
+    if CONTACT_LOG:
+        from omni.physx import get_physx_simulation_interface
+        physx_sim = get_physx_simulation_interface()
+
+    def on_contact_report(headers, data):
+        t = state["step"] / PHYSICS_HZ
+        for h in headers:
+            a0 = str(PhysicsSchemaTools.intToSdfPath(h.actor0))
+            a1 = str(PhysicsSchemaTools.intToSdfPath(h.actor1))
+            points = []
+            for i in range(h.contact_data_offset, h.contact_data_offset + h.num_contact_data):
+                d = data[i]
+                points.append((float(getattr(d, "separation", 0.0)), vector_norm(d.impulse)))
+            new = contacts.add(t, a0, a1, points)
+            if state["monitor"] is not None:
+                state["monitor"].on_contact(state["stage_time"], a0, a1, points)
+            if new is not None and new["kind"] == "self":
+                log(f"self contact at t={t:.3f} s: {sct.ContactLog.describe(new)}")
+
+    report = {
+        "launcher": "sim/isaac/run_g2_toaster_scene.py",
+        "self_collision": SELF_COLLISION,
+        "physics_hz": PHYSICS_HZ,
+        "robot_usd": robot_usd,
+        "usd_cache": USD_CACHE,
+        "import_settings": import_settings,
+        "filtered_pairs_file": ARGS.filtered_pairs if SELF_COLLISION else None,
+        "filtered_pairs_applied": filtered,
+        "hull_vertex_limit": ARGS.hull_vertex_limit,
+        "asset_settings": asset_settings,
+        "stage_settings": settings,
+        "physx_mimic_joints": physx_mimic,
+        "software_mimic_joints": software_mimic + right_software,
+        "contacts": None,
+    }
+    report_path = ARGS.report
+    if ARGS.check and not report_path:
+        import time as _time
+        report_dir = os.environ.get("G2_REPORT_DIR") or os.path.join(REPO, "build", "self_collision_check")
+        report_path = os.path.join(report_dir, _time.strftime("%Y%m%d-%H%M%S")
+                                   + f"-{ARGS.check}-{'on' if SELF_COLLISION else 'off'}.json")
+
     # Physics start.
     robot = SingleArticulation(prim_path=art_root, name="g2")
-    world.reset()
-    robot.initialize()
-    dof_names = list(robot.dof_names)
-    index = {n: i for i, n in enumerate(dof_names)}
-    if os.path.isfile(urdf):
-        limits = {
-            joint.get("name"): float(joint.find("limit").get("velocity"))
-            for joint in ET.parse(urdf).getroot().findall("joint")
-            if joint.find("limit") is not None and joint.find("limit").get("velocity") is not None
-        }
-        limited = [name for name in dof_names if name in limits]
-        robot._articulation_view.set_max_joint_velocities(
-            np.array([[limits[name] for name in limited]]),
-            joint_indices=np.array([index[name] for name in limited]))
-    q0 = np.zeros(len(dof_names))
-    for name, value in init.items():
-        if name in index:
-            q0[index[name]] = value
-    robot.set_joint_positions(q0)
-    robot.set_joint_velocities(np.zeros(len(dof_names)))
-    robot.apply_action(ArticulationAction(joint_positions=q0))
-    for _ in range(1000):
-        world.step(render=False)
-    arm_idx = np.array([index[n] for n in LEFT_ARM])
-    software_mimic = [f for f in software_mimic if f in index]
-    log(f"{len(dof_names)} DOF, physics {PHYSICS_HZ:.0f} Hz, rendering {RENDER_HZ:.0f} Hz")
+    code = 0
+    try:
+        world.reset()
+        robot.initialize()
+        dof_names = list(robot.dof_names)
+        index = {n: i for i, n in enumerate(dof_names)}
+        if os.path.isfile(urdf):
+            limits = {
+                joint.get("name"): float(joint.find("limit").get("velocity"))
+                for joint in ET.parse(urdf).getroot().findall("joint")
+                if joint.find("limit") is not None and joint.find("limit").get("velocity") is not None
+            }
+            limited = [name for name in dof_names if name in limits]
+            robot._articulation_view.set_max_joint_velocities(  # noqa: SLF001
+                np.array([[limits[name] for name in limited]]),
+                joint_indices=np.array([index[name] for name in limited]))
+        q0 = np.zeros(len(dof_names))
+        for name, value in init.items():
+            if name in index:
+                q0[index[name]] = value
+        robot.set_joint_positions(q0)
+        robot.set_joint_velocities(np.zeros(len(dof_names)))
+        robot.apply_action(ArticulationAction(joint_positions=q0))
 
-    state = {"gains": None}
+        def check_finite(where):
+            positions = robot.get_joint_positions()
+            velocities = robot.get_joint_velocities()
+            invalid = [name for i, name in enumerate(dof_names)
+                       if not np.isfinite(positions[i]) or not np.isfinite(velocities[i])]
+            if invalid:
+                log(f"non-finite articulation state ({where}): {invalid}")
+                raise RuntimeError("articulation state became non-finite")
 
-    def apply_gains(names, kps, kds):
-        """SI gains (N m/rad, N m s/rad) for the named joints, through the physics tensor API."""
-        pairs = [(index[n], kp_, kd_) for n, kp_, kd_ in zip(names, kps, kds) if n in index]
-        if not pairs:
-            return
-        idx = np.array([p[0] for p in pairs])
-        try:
-            robot._articulation_view.set_gains(  # noqa: SLF001
-                kps=np.array([[p[1] for p in pairs]]), kds=np.array([[p[2] for p in pairs]]), joint_indices=idx)
-        except Exception as exc:  # noqa: BLE001
-            log(f"tensor gain update failed ({exc}); writing the USD drive attributes instead")
-            for n, kp_, kd_ in zip(names, kps, kds):
-                if n in joints:
-                    set_drive(joints[n], kp_, kd_)
+        def count_step(_dt):
+            if physx_sim is not None:
+                report_data = physx_sim.get_contact_report()
+                on_contact_report(report_data[0], report_data[1])
+            state["step"] += 1
 
+        world.add_physics_callback("g2_step_counter", count_step)
+        for _ in range(1000):
+            world.step(render=False)
+        check_finite("after settling")
+        software_mimic = [f for f in software_mimic if f in index]
+        right_software = [f for f in right_software if f in index]
+        arm_idx = np.array([index[n] for n in LEFT_ARM])
+        log(f"{len(dof_names)} DOF, physics {PHYSICS_HZ:.0f} Hz, rendering {RENDER_HZ:.0f} Hz")
+        settle_contacts = contacts.touching("self")
+        for rec in settle_contacts:
+            log(f"self contact while settling at the initial pose: {sct.ContactLog.describe(rec)}")
+        report["settle_self_contacts"] = [f"{r['a']} - {r['b']}" for r in settle_contacts]
 
-    def on_physics_step(_dt):
-        names = read_output("SubscribeCommand", "jointNames")
-        if names:
-            pos = read_output("SubscribeCommand", "positionCommand")
-            eff = read_output("SubscribeCommand", "effortCommand")
-            idx, targets = [], []
-            for k, n in enumerate(names):
-                n = str(n)
-                if n in index and k < len(pos):
-                    idx.append(index[n])
-                    targets.append(pos[k])
-                    if n == master:
-                        for f in software_mimic:
-                            mult, off = followers[f]
-                            idx.append(index[f])
-                            targets.append(mult * pos[k] + off)
-            if idx:
-                robot.apply_action(ArticulationAction(joint_positions=np.array(targets), joint_indices=np.array(idx)))
-            efforts = np.zeros(len(LEFT_ARM))
-            for k, n in enumerate(names):
-                if str(n) in LEFT_ARM and k < len(eff):
-                    efforts[LEFT_ARM.index(str(n))] = eff[k]
-            # Gravity feed-forward, re-applied at every physics step.
-            robot.apply_action(ArticulationAction(joint_efforts=efforts, joint_indices=arm_idx))
-        gains = read_output("SubscribeGains", "jointNames")
-        if gains:
-            kps = read_output("SubscribeGains", "positionCommand")
-            kds = read_output("SubscribeGains", "velocityCommand")
-            key = (tuple(str(n) for n in gains), tuple(kps), tuple(kds))
-            if key != state["gains"] and len(kps) == len(gains) and len(kds) == len(gains):
-                state["gains"] = key
-                apply_gains([str(n) for n in gains], kps, kds)
-                log(f"drive gains updated: kp={np.round(kps, 1).tolist()} kd={np.round(kds, 2).tolist()}")
+        if ARGS.check:
+            init_targets = {n: float(init.get(n, 0.0)) for n in LEFT_ARM + [master, right_master]}
+            stages = run_checks(world, robot, index, master, followers, software_mimic, right_master, right_followers,
+                                right_software, open_pos, init_targets, state)
+            report["checks"] = stages
+            ok = bool(stages) and all(st["ok"] for st in stages) and not settle_contacts
+            report["checks_ok"] = ok
+            log(f"check: {'all stages passed' if ok else 'FAILED'}"
+                + (" (self contacts while settling)" if settle_contacts else ""))
+            code = 0 if ok else 1
+            return code
 
-    world.add_physics_callback("g2_drive", on_physics_step)
-    log("ready: start g2_bread_to_toaster_isaac (see docs/isaac_sim.md)")
-    while simulation_app.is_running():
-        world.step(render=True)
-        positions = robot.get_joint_positions()
-        velocities = robot.get_joint_velocities()
-        invalid = [
-            name for i, name in enumerate(dof_names)
-            if not np.isfinite(positions[i]) or not np.isfinite(velocities[i])
-        ]
-        if invalid:
-            log(f"non-finite articulation state: {invalid}")
-            raise RuntimeError("articulation state became non-finite")
+        def apply_gains(names, kps, kds):
+            """SI gains (N m/rad, N m s/rad) for the named joints, through the physics tensor API."""
+            pairs = [(index[n], kp_, kd_) for n, kp_, kd_ in zip(names, kps, kds) if n in index]
+            if not pairs:
+                return
+            idx = np.array([p[0] for p in pairs])
+            try:
+                robot._articulation_view.set_gains(  # noqa: SLF001
+                    kps=np.array([[p[1] for p in pairs]]), kds=np.array([[p[2] for p in pairs]]), joint_indices=idx)
+            except Exception as exc:  # noqa: BLE001
+                log(f"tensor gain update failed ({exc}); writing the USD drive attributes instead")
+                for n, kp_, kd_ in zip(names, kps, kds):
+                    if n in joints:
+                        set_drive(joints[n], kp_, kd_)
+
+        def on_physics_step(_dt):
+            names = read_output("SubscribeCommand", "jointNames")
+            if names:
+                pos = read_output("SubscribeCommand", "positionCommand")
+                eff = read_output("SubscribeCommand", "effortCommand")
+                idx, targets = [], []
+                for k, n in enumerate(names):
+                    n = str(n)
+                    if n in index and k < len(pos):
+                        idx.append(index[n])
+                        targets.append(pos[k])
+                        if n == master:
+                            for f in software_mimic:
+                                mult, off = followers[f]
+                                idx.append(index[f])
+                                targets.append(mult * pos[k] + off)
+                if idx:
+                    robot.apply_action(ArticulationAction(joint_positions=np.array(targets),
+                                                          joint_indices=np.array(idx)))
+                efforts = np.zeros(len(LEFT_ARM))
+                for k, n in enumerate(names):
+                    if str(n) in LEFT_ARM and k < len(eff):
+                        efforts[LEFT_ARM.index(str(n))] = eff[k]
+                # Gravity feed-forward, re-applied at every physics step.
+                robot.apply_action(ArticulationAction(joint_efforts=efforts, joint_indices=arm_idx))
+            gains = read_output("SubscribeGains", "jointNames")
+            if gains:
+                kps = read_output("SubscribeGains", "positionCommand")
+                kds = read_output("SubscribeGains", "velocityCommand")
+                key = (tuple(str(n) for n in gains), tuple(kps), tuple(kds))
+                if key != state["gains"] and len(kps) == len(gains) and len(kds) == len(gains):
+                    state["gains"] = key
+                    apply_gains([str(n) for n in gains], kps, kds)
+                    log(f"drive gains updated: kp={np.round(kps, 1).tolist()} kd={np.round(kds, 2).tolist()}")
+
+        world.add_physics_callback("g2_drive", on_physics_step)
+        log("ready: start g2_bread_to_toaster_isaac (see docs/isaac_sim.md)")
+        while simulation_app.is_running():
+            world.step(render=True)
+            check_finite("running")
+        return 0
+    except KeyboardInterrupt:
+        log("interrupted")
+        return code
+    finally:
+        if CONTACT_LOG:
+            touching = contacts.touching("self")
+            log(f"self contacts: {len(touching)} pairs" + "".join(f"\n  {sct.ContactLog.describe(r)}" for r in touching))
+            report["contacts"] = contacts.summary()
+        if report_path:
+            write_report(report_path, report)
 
 
 if __name__ == "__main__":
+    EXIT_CODE = 1
     try:
-        main()
+        EXIT_CODE = main()
     finally:
         simulation_app.close()
+    sys.exit(EXIT_CODE)

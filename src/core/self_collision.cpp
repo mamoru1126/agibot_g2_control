@@ -236,14 +236,31 @@ struct SelfCollisionModel::Impl {
     double bound_radius = 0.0;
   };
 
+  struct Pair {
+    size_t a = 0;               // moving body
+    size_t b = 0;               // other body
+    bool contact = false;       // contact pair: no padding
+    double required = 0.0;      // contact pair: required shape clearance [m]
+  };
+
   const RobotModel* model = nullptr;
   std::vector<Body> bodies;
   std::set<std::pair<std::string, std::string>> allowed;
-  std::vector<std::pair<size_t, size_t>> pairs;  // (moving, other)
+  std::map<std::pair<std::string, std::string>, double> contact;  // contact pair -> required clearance
+  std::vector<Pair> pairs;
   std::vector<int> frame_ids;                    // unique frames for FK
   double reach = 1.0;
   double sphere_padding = 0.0;
   double hull_padding = 0.0;
+  bool planning = false;
+  double planning_margin = 0.0;
+
+  // Value added to the shape clearance of a contact pair.
+  double shift(const Pair& p) const { return p.contact && planning ? planning_margin - p.required : 0.0; }
+
+  // Clearance of one pair, only refined while it can beat `best` (which it updates).
+  void pairClearance(const std::vector<Pose>& body_pose, const std::vector<Eigen::Vector3d>& bound,
+                     const Pair& pair, SelfCollisionResult& best) const;
 
   static std::pair<std::string, std::string> key(const std::string& a, const std::string& b) {
     return a < b ? std::make_pair(a, b) : std::make_pair(b, a);
@@ -280,8 +297,17 @@ struct SelfCollisionModel::Impl {
       if (!bodies[i].moving) continue;
       for (size_t j = 0; j < bodies.size(); ++j) {
         if (i == j || (bodies[j].moving && j < i)) continue;
-        if (allowed.count(key(bodies[i].name, bodies[j].name))) continue;
-        pairs.emplace_back(i, j);
+        const auto k = key(bodies[i].name, bodies[j].name);
+        if (allowed.count(k)) continue;
+        Pair p;
+        p.a = i;
+        p.b = j;
+        const auto c = contact.find(k);
+        if (c != contact.end()) {
+          p.contact = true;
+          p.required = c->second;
+        }
+        pairs.push_back(p);
       }
     }
   }
@@ -341,6 +367,19 @@ SelfCollisionModel::SelfCollisionModel(const std::string& yaml_path, const Robot
     if (p.size() != 2) throw std::runtime_error(yaml_path + ": allowed pair needs two names");
     impl_->allowed.insert(Impl::key(p[0].as<std::string>(), p[1].as<std::string>()));
   }
+  for (const auto& p : root["contact_pairs"]) {
+    const YAML::Node& links = p["links"];
+    if (!links || links.size() != 2) throw std::runtime_error(yaml_path + ": contact pair needs links: [a, b]");
+    const auto k = Impl::key(links[0].as<std::string>(), links[1].as<std::string>());
+    const double required = p["clearance"].as<double>(0.0);
+    if (!std::isfinite(required) || required < 0.0) {
+      throw std::runtime_error(yaml_path + ": contact pair clearance must be >= 0");
+    }
+    if (impl_->allowed.count(k)) {
+      throw std::runtime_error(yaml_path + ": " + k.first + " / " + k.second + " is both allowed and a contact pair");
+    }
+    impl_->contact[k] = required;
+  }
   for (const auto& name : moving) {
     if (!hasBody(name)) throw std::runtime_error(yaml_path + ": moving link '" + name + "' not found in the model");
   }
@@ -394,47 +433,57 @@ std::vector<std::string> SelfCollisionModel::bodyNames() const {
 
 std::vector<std::pair<std::string, std::string>> SelfCollisionModel::checkedPairs() const {
   std::vector<std::pair<std::string, std::string>> out;
-  for (const auto& [i, j] : impl_->pairs) out.emplace_back(impl_->bodies[i].name, impl_->bodies[j].name);
+  for (const auto& p : impl_->pairs) out.emplace_back(impl_->bodies[p.a].name, impl_->bodies[p.b].name);
   return out;
 }
 
-// Clearance of one pair, only refined while it can beat `best` (which it updates).
-static void pairClearance(const std::vector<Pose>& body_pose, const std::vector<Eigen::Vector3d>& bound,
-                          const std::string& a_name, const std::string& b_name, size_t i, size_t j,
-                          const std::vector<CollisionSphere>& a_spheres, double a_pad,
-                          const std::vector<CollisionSphere>& b_spheres, double b_sphere_pad,
-                          const std::vector<ConvexHull>& b_hulls, double b_hull_pad, double a_bound,
-                          double b_bound, SelfCollisionResult& best) {
-  const double coarse = (bound[i] - bound[j]).norm() - a_bound - b_bound;
+void SelfCollisionModel::setPlanningMargin(double margin) {
+  impl_->planning = true;
+  impl_->planning_margin = margin;
+}
+
+std::vector<std::pair<std::pair<std::string, std::string>, double>> SelfCollisionModel::contactPairs() const {
+  return {impl_->contact.begin(), impl_->contact.end()};
+}
+
+// Contact pairs use no padding and add shift() to the shape clearance.
+void SelfCollisionModel::Impl::pairClearance(const std::vector<Pose>& body_pose,
+                                             const std::vector<Eigen::Vector3d>& bound, const Pair& pair,
+                                             SelfCollisionResult& best) const {
+  const Body& a = bodies[pair.a];
+  const Body& b = bodies[pair.b];
+  const double shift = this->shift(pair);
+  const double a_pad = pair.contact ? 0.0 : a.sphere_padding;
+  const double b_sphere_pad = pair.contact ? 0.0 : b.sphere_padding;
+  const double b_hull_pad = pair.contact ? 0.0 : b.hull_padding;
+  const double coarse = (bound[pair.a] - bound[pair.b]).norm() - a.bound_radius - b.bound_radius + shift;
   if (coarse >= best.clearance) return;
-  const Pose& pa = body_pose[i];
-  const Pose& pb = body_pose[j];
+  const auto update = [&](double d, const Eigen::Vector3d& point) {
+    if (d >= best.clearance) return;
+    best.clearance = d;
+    best.body_a = a.name;
+    best.body_b = b.name;
+    best.point = point;
+    best.contact_pair = pair.contact;
+    best.shape_clearance = pair.contact ? d - shift : kInf;
+    best.required_clearance = pair.contact ? pair.required : 0.0;
+  };
+  const Pose& pa = body_pose[pair.a];
+  const Pose& pb = body_pose[pair.b];
   const Pose b_inv = pb.inverse();
-  for (const auto& sa : a_spheres) {
+  for (const auto& sa : a.spheres) {
     const Eigen::Vector3d ca = pa * sa.center;
     const double ra = sa.radius + a_pad;
-    for (const auto& sb : b_spheres) {
+    for (const auto& sb : b.spheres) {
       const Eigen::Vector3d cb = pb * sb.center;
-      const double d = (ca - cb).norm() - ra - sb.radius - b_sphere_pad;
-      if (d < best.clearance) {
-        best.clearance = d;
-        best.body_a = a_name;
-        best.body_b = b_name;
-        best.point = 0.5 * (ca + cb);
-      }
+      update((ca - cb).norm() - ra - sb.radius - b_sphere_pad + shift, 0.5 * (ca + cb));
     }
-    if (b_hulls.empty()) continue;
+    if (b.hulls.empty()) continue;
     const Eigen::Vector3d local = b_inv * ca;
-    for (const auto& h : b_hulls) {
-      const double limit = best.clearance + ra + b_hull_pad;
+    for (const auto& h : b.hulls) {
+      const double limit = best.clearance - shift + ra + b_hull_pad;
       if ((local - h.center()).norm() - h.radius() >= limit) continue;
-      const double d = h.signedDistance(local, limit) - ra - b_hull_pad;
-      if (d < best.clearance) {
-        best.clearance = d;
-        best.body_a = a_name;
-        best.body_b = b_name;
-        best.point = ca;
-      }
+      update(h.signedDistance(local, limit) - ra - b_hull_pad + shift, ca);
     }
   }
 }
@@ -451,11 +500,8 @@ SelfCollisionResult SelfCollisionModel::check(const Eigen::VectorXd& q, double s
   }
   SelfCollisionResult result;
   result.clearance = cap;
-  for (const auto& [i, j] : m.pairs) {
-    const Impl::Body& a = m.bodies[i];
-    const Impl::Body& b = m.bodies[j];
-    pairClearance(body_pose, bound, a.name, b.name, i, j, a.spheres, a.sphere_padding, b.spheres,
-                  b.sphere_padding, b.hulls, b.hull_padding, a.bound_radius, b.bound_radius, result);
+  for (const auto& pair : m.pairs) {
+    m.pairClearance(body_pose, bound, pair, result);
     if (result.clearance < stop_below) return result;
   }
   return result;
@@ -472,14 +518,13 @@ std::vector<SelfCollisionResult> SelfCollisionModel::pairClearances(const Eigen:
     bound[i] = body_pose[i] * m.bodies[i].bound_center;
   }
   std::vector<SelfCollisionResult> out;
-  for (const auto& [i, j] : m.pairs) {
-    const Impl::Body& a = m.bodies[i];
-    const Impl::Body& b = m.bodies[j];
+  for (const auto& pair : m.pairs) {
     SelfCollisionResult r;
-    r.body_a = a.name;
-    r.body_b = b.name;
-    pairClearance(body_pose, bound, a.name, b.name, i, j, a.spheres, a.sphere_padding, b.spheres,
-                  b.sphere_padding, b.hulls, b.hull_padding, a.bound_radius, b.bound_radius, r);
+    r.body_a = m.bodies[pair.a].name;
+    r.body_b = m.bodies[pair.b].name;
+    r.contact_pair = pair.contact;
+    r.required_clearance = pair.contact ? pair.required : 0.0;
+    m.pairClearance(body_pose, bound, pair, r);
     out.push_back(r);
   }
   return out;

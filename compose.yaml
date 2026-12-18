@@ -61,6 +61,8 @@ services:
       # NVIDIA Isaac Sim の EULA に同意する場合だけ .env に ACCEPT_EULA=Y を書いてください
       ACCEPT_EULA: ${ACCEPT_EULA:-}
       G2_USD_CACHE: /isaac-sim/g2_usd
+      # 自己衝突の確認 (--check) の JSON。ホストでは ~/docker/isaac-sim/g2_usd/reports
+      G2_REPORT_DIR: /isaac-sim/g2_usd/reports
     volumes:
       - .:/work:ro
       - ./docker/fastdds.xml:/fastdds.xml:ro

@@ -19,14 +19,21 @@ constexpr double kBunPointRadius = 0.005;
 
 std::string describeSelfCollision(const SelfCollisionResult& r) {
   std::ostringstream os;
-  os << r.body_a << " と " << r.body_b << " のすき間 " << std::fixed << std::setprecision(1)
-     << r.clearance * 1000.0 << " mm (" << std::setprecision(3) << r.point.transpose() << ")";
+  os << r.body_a << " と " << r.body_b << std::fixed << std::setprecision(1);
+  if (r.contact_pair) {
+    os << " の衝突形状 (パディングなし) のすき間 " << r.shape_clearance * 1000.0 << " mm (必要 "
+       << r.required_clearance * 1000.0 << " mm)";
+  } else {
+    os << " のすき間 " << r.clearance * 1000.0 << " mm";
+  }
+  os << " (" << std::setprecision(3) << r.point.transpose() << ")";
   return os.str();
 }
 
 CollisionChecker::CollisionChecker(const RobotModel& model, const AppConfig& config)
     : model_(model), config_(config), self_margin_(config.robot.self_collision_margin) {
   self_ = std::make_unique<SelfCollisionModel>(config.robot.collision_model_path, model);
+  self_->setPlanningMargin(self_margin_);
   self_->attach("gripper", model.tcpFrame(), omnipickerCollisionSpheres(), 0.0);
   setTableHeight(config.scene.table_height);
 }

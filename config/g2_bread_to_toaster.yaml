@@ -187,3 +187,6 @@ isaac:
   gripper_damping: 0.05           # [N m s/rad]
   gripper_max_force: 0.5          # [N m] 指の把持力の上限
   bun_friction: 1.0
+  # PhysX のロボット自己衝突 (--self-collision で上書き)。true では sim/isaac/physx_filtered_pairs.yaml の
+  # 組だけを除外する。段階確認 (--check) と Isaac での確認が済むまで false (docs/isaac_sim.md)
+  self_collision: false

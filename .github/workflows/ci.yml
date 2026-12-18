@@ -37,6 +37,12 @@ jobs:
       - name: Mock run
         run: docker compose run --rm ros ./build/g2_bread_to_toaster_mock
 
+      - name: Python tests (pair analysis, Isaac Sim launcher helpers)
+        run: docker compose run --rm ros python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: PhysX filter list matches the URDF collision shapes
+        run: docker compose run --rm ros python3 scripts/analyze_physx_self_collision.py --verify sim/isaac/physx_filtered_pairs.yaml
+
       - name: Shell syntax check
         run: |
           bash -n docker/prepare_host.sh
@@ -52,7 +58,7 @@ jobs:
       - name: Install dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ros-humble-pinocchio libopencv-dev libyaml-cpp-dev libgtest-dev libeigen3-dev cmake g++
+          apt-get install -y --no-install-recommends ros-humble-pinocchio libopencv-dev libyaml-cpp-dev libgtest-dev libeigen3-dev cmake g++ python3-yaml
 
       - name: Configure (mock + Isaac Sim backend + GDK stub)
         shell: bash
@@ -79,4 +85,7 @@ jobs:
           ./build/g2_bread_to_toaster_mock
 
       - name: Python syntax check (Isaac Sim launcher)
-        run: python3 -m py_compile sim/isaac/run_g2_toaster_scene.py
+        run: python3 -m py_compile sim/isaac/run_g2_toaster_scene.py sim/isaac/self_collision_tools.py scripts/analyze_physx_self_collision.py scripts/record_overview.py
+
+      - name: Python tests (without SciPy the pair analysis tests are skipped)
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v

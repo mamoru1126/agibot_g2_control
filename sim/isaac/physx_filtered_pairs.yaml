@@ -1,0 +1,97 @@
+# PhysX の自己衝突から除外するリンクの組。scripts/analyze_physx_self_collision.py が URDF の衝突形状から
+# 生成する (--yaml)。関節でつながる親子リンクは PhysX が自動で除外するので含めない。
+# 評価姿勢: 初期姿勢、グリッパー開閉 9、左腕ランダム 1500、全身ランダム 600 (seed 1)
+# evidence: 初期姿勢での重なり、重なりの深さの範囲、重なった姿勢の割合 (開閉 / 左腕 / 全身)、間の関節
+filtered_pairs:
+  - links: [arm_l_link1, body_link5]
+    category: always
+    reason: 評価したすべての姿勢で重なる (関節の収納部)
+    evidence: "初期 -37.8 mm, 重なり 37.2-37.8 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 idx21_arm_l_joint1"
+  - links: [arm_l_link5, arm_l_link7]
+    category: always
+    reason: 評価したすべての姿勢で重なる (関節の収納部)
+    evidence: "初期 -56.1 mm, 重なり 54.1-65.8 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 idx26_arm_l_joint6, idx27_arm_l_joint7"
+  - links: [arm_l_link7, gripper_l_base_link]
+    category: rigid
+    reason: 固定関節だけでつながり相対運動がない (取り付け部)
+    evidence: "初期 -3.6 mm, 重なり 3.6-3.6 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 なし (固定)"
+  - links: [arm_l_link7, gripper_l_camera_link]
+    category: rigid
+    reason: 固定関節だけでつながり相対運動がない (取り付け部)
+    evidence: "初期 -16.4 mm, 重なり 16.4-16.4 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 なし (固定)"
+  - links: [arm_r_link1, body_link5]
+    category: always
+    reason: 評価したすべての姿勢で重なる (関節の収納部)
+    evidence: "初期 -37.1 mm, 重なり 36.8-37.1 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 idx61_arm_r_joint1"
+  - links: [arm_r_link5, arm_r_link7]
+    category: always
+    reason: 評価したすべての姿勢で重なる (関節の収納部)
+    evidence: "初期 -56.1 mm, 重なり 54.1-65.8 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 idx66_arm_r_joint6, idx67_arm_r_joint7"
+  - links: [arm_r_link7, gripper_r_base_link]
+    category: rigid
+    reason: 固定関節だけでつながり相対運動がない (取り付け部)
+    evidence: "初期 -3.6 mm, 重なり 3.6-3.6 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 なし (固定)"
+  - links: [arm_r_link7, gripper_r_camera_link]
+    category: rigid
+    reason: 固定関節だけでつながり相対運動がない (取り付け部)
+    evidence: "初期 -16.4 mm, 重なり 16.4-16.4 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 なし (固定)"
+  - links: [body_link2, body_link4]
+    category: static
+    reason: このシーンで初期姿勢に保持する関節だけでつながり相対運動がない関節収納部
+    evidence: "初期 -28.4 mm, 重なり 0.6-123.7 mm, 開閉 100.0%, 左腕 100.0%, 全身 97.3%, 間の関節 idx03_body_joint3, idx04_body_joint4"
+  - links: [gripper_l_base_link, gripper_l_camera_link]
+    category: rigid
+    reason: 固定関節だけでつながり相対運動がない (取り付け部)
+    evidence: "初期 -32.5 mm, 重なり 32.5-32.5 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 なし (固定)"
+  - links: [gripper_l_base_link, gripper_l_inner_link2]
+    category: loop
+    reason: 実機ではピン (URDF の loop_joint、PhysX には渡らない) で結合している指リンク機構
+    evidence: "初期 -13.0 mm, 重なり 13.0-13.0 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 idx31_gripper_l_inner_joint1, idx32_gripper_l_inner_joint3, idx33_gripper_l_inner_joint4, idx39_gripper_l_inner_joint0"
+  - links: [gripper_l_base_link, gripper_l_outer_link2]
+    category: loop
+    reason: 実機ではピン (URDF の loop_joint、PhysX には渡らない) で結合している指リンク機構
+    evidence: "初期 -11.5 mm, 重なり 11.5-13.1 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 idx41_gripper_l_outer_joint1, idx42_gripper_l_outer_joint3, idx43_gripper_l_outer_joint4, idx49_gripper_l_outer_joint0"
+  - links: [gripper_l_inner_link1, gripper_l_inner_link2]
+    category: linkage
+    reason: 同じ指の 1 自由度リンク機構 (全関節が mimic で主関節に従う)。相対姿勢は開度だけで決まり、重なりは細いリンクの凸包による。別の指どうしの組は除外しない
+    evidence: "初期 -4.1 mm, 重なり 4.1-8.4 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 idx32_gripper_l_inner_joint3, idx33_gripper_l_inner_joint4, idx39_gripper_l_inner_joint0"
+  - links: [gripper_l_inner_link2, gripper_l_inner_link3]
+    category: linkage
+    reason: 同じ指の 1 自由度リンク機構 (全関節が mimic で主関節に従う)。相対姿勢は開度だけで決まり、重なりは細いリンクの凸包による。別の指どうしの組は除外しない
+    evidence: "初期 0.1 mm, 重なり 0.1-1.7 mm, 開閉 88.9%, 左腕 91.3%, 全身 90.2%, 間の関節 idx33_gripper_l_inner_joint4, idx39_gripper_l_inner_joint0"
+  - links: [gripper_l_outer_link1, gripper_l_outer_link2]
+    category: linkage
+    reason: 同じ指の 1 自由度リンク機構 (全関節が mimic で主関節に従う)。相対姿勢は開度だけで決まり、重なりは細いリンクの凸包による。別の指どうしの組は除外しない
+    evidence: "初期 0.6 mm, 重なり 0.0-8.2 mm, 開閉 88.9%, 左腕 94.0%, 全身 93.5%, 間の関節 idx42_gripper_l_outer_joint3, idx43_gripper_l_outer_joint4, idx49_gripper_l_outer_joint0"
+  - links: [gripper_l_outer_link2, gripper_l_outer_link3]
+    category: linkage
+    reason: 同じ指の 1 自由度リンク機構 (全関節が mimic で主関節に従う)。相対姿勢は開度だけで決まり、重なりは細いリンクの凸包による。別の指どうしの組は除外しない
+    evidence: "初期 0.3 mm, 重なり 0.0-1.7 mm, 開閉 77.8%, 左腕 79.9%, 全身 76.7%, 間の関節 idx43_gripper_l_outer_joint4, idx49_gripper_l_outer_joint0"
+  - links: [gripper_r_base_link, gripper_r_camera_link]
+    category: rigid
+    reason: 固定関節だけでつながり相対運動がない (取り付け部)
+    evidence: "初期 -31.6 mm, 重なり 31.6-31.6 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 なし (固定)"
+  - links: [gripper_r_base_link, gripper_r_inner_link2]
+    category: loop
+    reason: 実機ではピン (URDF の loop_joint、PhysX には渡らない) で結合している指リンク機構
+    evidence: "初期 -13.0 mm, 重なり 13.0-13.0 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 idx71_gripper_r_inner_joint1, idx72_gripper_r_inner_joint3, idx73_gripper_r_inner_joint4, idx79_gripper_r_inner_joint0"
+  - links: [gripper_r_base_link, gripper_r_outer_link2]
+    category: loop
+    reason: 実機ではピン (URDF の loop_joint、PhysX には渡らない) で結合している指リンク機構
+    evidence: "初期 -13.1 mm, 重なり 11.5-13.1 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 idx81_gripper_r_outer_joint1, idx82_gripper_r_outer_joint3, idx83_gripper_r_outer_joint4, idx89_gripper_r_outer_joint0"
+  - links: [gripper_r_inner_link1, gripper_r_inner_link2]
+    category: linkage
+    reason: 同じ指の 1 自由度リンク機構 (全関節が mimic で主関節に従う)。相対姿勢は開度だけで決まり、重なりは細いリンクの凸包による。別の指どうしの組は除外しない
+    evidence: "初期 -8.4 mm, 重なり 4.1-8.4 mm, 開閉 100.0%, 左腕 100.0%, 全身 100.0%, 間の関節 idx72_gripper_r_inner_joint3, idx73_gripper_r_inner_joint4, idx79_gripper_r_inner_joint0"
+  - links: [gripper_r_inner_link2, gripper_r_inner_link3]
+    category: linkage
+    reason: 同じ指の 1 自由度リンク機構 (全関節が mimic で主関節に従う)。相対姿勢は開度だけで決まり、重なりは細いリンクの凸包による。別の指どうしの組は除外しない
+    evidence: "初期 -1.7 mm, 重なり 0.1-1.7 mm, 開閉 88.9%, 左腕 100.0%, 全身 91.2%, 間の関節 idx73_gripper_r_inner_joint4, idx79_gripper_r_inner_joint0"
+  - links: [gripper_r_outer_link1, gripper_r_outer_link2]
+    category: linkage
+    reason: 同じ指の 1 自由度リンク機構 (全関節が mimic で主関節に従う)。相対姿勢は開度だけで決まり、重なりは細いリンクの凸包による。別の指どうしの組は除外しない
+    evidence: "初期 -8.2 mm, 重なり 0.1-8.2 mm, 開閉 88.9%, 左腕 100.0%, 全身 94.3%, 間の関節 idx82_gripper_r_outer_joint3, idx83_gripper_r_outer_joint4, idx89_gripper_r_outer_joint0"
+  - links: [gripper_r_outer_link2, gripper_r_outer_link3]
+    category: linkage
+    reason: 同じ指の 1 自由度リンク機構 (全関節が mimic で主関節に従う)。相対姿勢は開度だけで決まり、重なりは細いリンクの凸包による。別の指どうしの組は除外しない
+    evidence: "初期 -1.7 mm, 重なり 0.0-1.7 mm, 開閉 77.8%, 左腕 100.0%, 全身 76.0%, 間の関節 idx83_gripper_r_outer_joint4, idx89_gripper_r_outer_joint0"

@@ -166,6 +166,22 @@ TEST(CollisionChecker, RejectsTorsoContactBetweenTrajectorySamples) {
   EXPECT_FALSE(checker.checkTrajectory(trajectory, q));
 }
 
+TEST(CollisionChecker, RejectsTheUpperArmEnteringTheTorsoHull) {
+  // An earlier plan for the bun offset (-0.1, 0.1) passed this pose, where the upper arm enters the
+  // torso collision hull by 1.30 mm: the pair was allowed (unchecked) because its padded shapes
+  // always overlap. It is now a contact pair checked on the unpadded shapes.
+  const AppConfig cfg = test::loadDefaultConfig();
+  RobotModel model(test::modelOptions(cfg));
+  const Eigen::VectorXd q = test::initialConfiguration(model, cfg);
+  CollisionChecker checker(model, cfg);
+  Vector7 flipped;
+  flipped << -0.311926, 1.61238, 1.39709, -2.0677, 1.25623, -0.0344951, 0.908338;
+  const auto collision = checker.checkSelfCollision(q, flipped);
+  ASSERT_TRUE(collision);
+  EXPECT_NE(collision->find("arm_l_link2 と body_link5 の衝突形状"), std::string::npos) << *collision;
+  EXPECT_FALSE(checker.checkSelfCollision(q, model.arm(q)));
+}
+
 TEST(CollisionChecker, AcceptsSeparatedCollisionShapes) {
   // The enclosing boxes of the earlier check overlapped here although the collision shapes are
   // 84.92 mm apart; the URDF geometry does not reject this pose.
@@ -239,7 +255,7 @@ TEST(TaskMock, PutsTheBunIntoTheToaster) {
 
 TEST(TaskMock, HandlesDifferentBunPositions) {
   const AppConfig cfg = test::loadDefaultConfig();
-  for (const auto& offset : {Eigen::Vector2d(0.08, 0.05), Eigen::Vector2d(-0.06, -0.06), Eigen::Vector2d(-0.1, 0.1),
+  for (const auto& offset : {Eigen::Vector2d(0.08, 0.05), Eigen::Vector2d(-0.06, -0.06), Eigen::Vector2d(0.05, 0.12),
                              Eigen::Vector2d(0.1, -0.02)}) {
     SCOPED_TRACE(::testing::Message() << "bun offset " << offset.transpose());
     MockRobotOptions opt;
@@ -273,6 +289,25 @@ TEST(TaskMock, StopsOnRobotFault) {
   EXPECT_FALSE(result.success);
   EXPECT_NE(result.error.find("injected fault"), std::string::npos) << result.error;
   EXPECT_TRUE(robot.collisions().empty());
+}
+
+TEST(TaskMock, StopsBeforeMovingWhenNoSafePlanExists) {
+  // Bun close to the left shoulder (0.45, 0.40): the only plans found before brought the upper arm
+  // into the torso collision hull (arm_l_link2 / body_link5 was not checked). The task must give up
+  // in the plan stage without moving.
+  const AppConfig cfg = test::loadDefaultConfig();
+  MockRobotOptions opt;
+  opt.bun_offset = Eigen::Vector2d(-0.1, 0.1);
+  MockRobot robot(cfg, opt);
+  const Vector7 home = robot.armPosition();
+  BreadToToasterTask task(robot, cfg);
+  const TaskResult result = task.run();
+  EXPECT_FALSE(result.success);
+  EXPECT_EQ(result.stage, TaskStage::kPlan) << stageName(result.stage) << ": " << result.error;
+  EXPECT_NE(result.error.find("安全な動作計画が見つかりません"), std::string::npos) << result.error;
+  EXPECT_LT((robot.armPosition() - home).cwiseAbs().maxCoeff(), 1e-3);  // did not move
+  EXPECT_TRUE(robot.collisions().empty());
+  EXPECT_FALSE(robot.bunAttached());
 }
 
 TEST(TaskMock, FailsCleanlyWhenThereIsNoBun) {

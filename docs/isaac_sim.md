@@ -95,7 +95,7 @@ docker compose run --rm isaac --livestream
 ```
 
 初回は URDF から USD への変換とシェーダーの準備に時間がかかります
-(USD は `~/docker/isaac-sim/g2_usd` に保存され、次回から再利用)。
+(USD は `~/docker/isaac-sim/g2_usd` に保存され、次回から再利用。変換の設定が変わると作り直します)。
 ログに `[g2_scene] ready` が出たら、端末 B でアプリを起動します。
 
 ```bash
@@ -137,6 +137,117 @@ WebRTC クライアントのインストールやファイアウォールのポ�
 パンを初期位置に戻して再実行するには `docker compose restart isaac` を実行し、
 再び `[g2_scene] ready` を待ってから C++ アプリを起動してください。
 
+### 全景を MP4 に録画する
+
+録画スクリプト (`scripts/record_overview.py`) は Isaac Sim の全景 ROS 画像を直接受信して FFmpeg で保存します
+(ブラウザ録画ではありません)。シミュレーション時刻に合わせて固定フレームレートへ変換します。
+既定の 10 fps は描画 60 Hz・`camera_frame_skip: 5` に対応します。設定を変えた場合は
+`--fps` も変更してください。FFmpeg がない場合は `docker compose build ros` でイメージを更新します。
+
+まず `docker compose restart isaac` で初期状態に戻し、`[g2_scene] ready` を待ちます。
+端末 A で録画を開始します (出力と停止ファイルには、まだ存在しない名前を指定します)。
+
+```bash
+docker compose run --interactive=false --rm ros python3 scripts/record_overview.py \
+  /work/build/g2-bread.mp4 --stop-file /work/build/g2-bread.stop
+```
+
+`first frame` が表示されたら、端末 B でタスクを実行します。
+完了後、復帰姿勢を録画してから停止ファイルを作ると MP4 が確定します。
+
+```bash
+docker compose run --rm ros ./build/g2_bread_to_toaster_isaac
+sleep 10
+touch build/g2-bread.stop
+```
+
+端末 A の `ffmpeg=0` と終了を確認してください。再録画時は異なるファイル名を使用します。
+別の PC に取り込む場合は SSH 接続先を置き換えて、例えば次を実行します。
+
+```bash
+scp ubuntu@HOST:/home/ubuntu/agibot_g2_control/build/g2-bread.mp4 .
+```
+
+## 5. PhysX の自己衝突を確かめる
+
+既定では Isaac Sim (PhysX) のロボット自己衝突は無効で、腕と胴体の干渉は C++ の計画側だけで防いでいます。
+`--self-collision on` を付けると、ランチャーは次のように動きます。
+
+- URDF を `allow_self_collision` 付きで別の USD に変換する (`~/docker/isaac-sim/g2_usd/self_collision`。
+  既定の USD とは混ざりません)。アーティキュレーションの `physxArticulation:enabledSelfCollisions` も true にする
+- PhysX は関節でつながる親子リンクを自動で除外します。それ以外で構造上つねに接している 23 組だけを
+  `sim/isaac/physx_filtered_pairs.yaml` から `UsdPhysics.FilteredPairsAPI` で除外する (下表)
+- ロボットの全リンクに接触レポートを付け、リンクどうしの接触 (貫通量・力積) をログと JSON に残す。
+  起動時に、取り込んだ USD と実際に設定した属性 (自己衝突、除外ペア、親子ペア、衝突形状の近似) を出力する
+
+| 分類 | 組 | 除外する理由 |
+|---|---|---|
+| rigid (6) | 第 7 リンクとグリッパー本体・手先カメラ、グリッパー本体と手先カメラ (左右) | 固定関節だけでつながり相対運動がない |
+| loop (4) | グリッパー本体と各指の第 2 リンク (左右) | 実機ではピン (URDF の `loop_joint`) で結合。PhysX には閉ループを渡さないので重なったまま |
+| linkage (8) | 同じ指の第 1・第 2・第 3 リンクの組 (左右) | 1 自由度のリンク機構 (全関節が mimic)。重なりは細いリンクの凸包による。別の指どうしは除外しない |
+| always (4) | 第 1 リンクと胴体、第 5 リンクと第 7 リンク (左右) | 調べたすべての姿勢で重なる関節の収納部 (肩 約 38 mm、手首 54-66 mm) |
+| static (1) | 腰の `body_link2` と `body_link4` | 間の関節 (腰) はこのシーンで初期姿勢に保持。初期姿勢で 28 mm 重なる |
+
+この表は `scripts/analyze_physx_self_collision.py` が URDF の衝突形状 (PhysX と同じ凸包・球・箱) を、
+初期姿勢、グリッパー開閉、左腕のランダム姿勢 1500、全身のランダム姿勢 600 で調べた結果です。
+胴体と左腕 (前腕・上腕) の組は、重なる姿勢がある (= 実際にぶつかりうる) ので除外していません。
+計画側の許容ペア (`third_party/g2_description/collision/g2_self_collision.yaml`) とは別に決めています。
+
+### 段階確認 (アプリなし)
+
+`--check` はアプリを使わず、ランチャー自身が関節ドライブに目標を与えて 4 段階を順に動かし、
+JSON の報告を `~/docker/isaac-sim/g2_usd/reports/` に書いて終了します (すべて合格なら終了コード 0)。
+他の ROS 2 ノードと混ざらないよう、ドメインを分けて実行します。
+
+```bash
+docker compose build ros
+docker compose run --rm ros python3 scripts/analyze_physx_self_collision.py --verify sim/isaac/physx_filtered_pairs.yaml
+ROS_DOMAIN_ID=187 docker compose run --rm isaac --headless --check all --self-collision off
+ROS_DOMAIN_ID=187 docker compose run --rm isaac --headless --check all --self-collision on
+```
+
+| 段階 | 動き | 合格の条件 |
+|---|---|---|
+| (起動時) | 初期姿勢で 1 秒保持 | リンクどうしの接触なし |
+| static | 初期姿勢のまま 2 秒 | 接触なし、関節が非有限・高速 (20 rad/s 超) にならない、終了時の左腕の誤差 0.02 rad 以下 |
+| grippers | 左右のグリッパーを全開 → 全閉 → 初期値 | 同上 |
+| arm | 左腕を前腕と胴体が 85 mm 離れた姿勢へ動かして戻す | 同上 |
+| probe | 前腕を腰 (`body_link4`) の凸包へ 5.3 mm 押し込む姿勢へ動かして戻す | 前腕・手首と胴体・腰の接触を検出し、発散せずに戻る |
+
+- `--verify` の行は、除外リストが URDF から求めた候補と一致することを確かめます
+  (`python3-scipy` を使うので、先にイメージを更新します)。
+- `off` は比較用の基準です。PhysX が自己衝突を見ないので、probe は「期待した自己接触が検出されなかった」で不合格になります。
+- 腕は起動直後と同じ固いドライブ (2×10⁴ N·m/rad) で動かします。実機に近いインピーダンスでの応答は、
+  下のタスク全体の実行で確かめます。
+- 途中で非有限値、20 rad/s を超える関節速度、30 mm を超える貫通が出たら、その段階で止めて残りを実行しません。
+  閾値と姿勢は `sim/isaac/self_collision_checks.yaml` にあります。合格させるために閾値を緩めないでください。
+
+### タスク全体を自己衝突ありで実行する
+
+端末 A でシーンを起動し、端末 B でいつもどおりアプリを実行します。アプリが終わったら端末 A を Ctrl+C で止めると、
+接触の一覧を含む報告が書かれます。
+
+```bash
+ROS_DOMAIN_ID=187 docker compose run --rm isaac --headless --self-collision on --report /isaac-sim/g2_usd/reports/task-on.json
+ROS_DOMAIN_ID=187 docker compose run --rm ros ./build/g2_bread_to_toaster_isaac
+```
+
+ログの `self contact at t=...` と、終了時の `self contacts: N pairs` を確認します。モックの 12 通りの軌道を
+同じ衝突形状で調べた予測では、リンクどうしの最小のすき間は 7.7 mm (上腕と胴体) で、接触は出ない見込みです。
+
+### 結果の見方と、合格しないとき
+
+- **起動時や static で接触が出る**: その組を `scripts/analyze_physx_self_collision.py` の出力で確認します。
+  `hulls above the PhysX default hullVertexLimit` に出ているリンク (胴体・頭・指先など) が絡む場合は、
+  PhysX が凸包を 64 頂点に減らす際に形が少し大きくなっている可能性があります。
+  `--hull-vertex-limit 255` を付けて (比較の基準も同じ値で) 再確認してください (GPU 物理では 64 に制限される場合があります)。
+  除外リストへの追加は、組・理由・根拠を確かめてからにします。単に除外して合格にしないでください。
+- **関節が非有限になる / 速度で止まる**: 報告の `self_contacts` (最初に接触した時刻と組) と
+  `physx_mimic_joints` / `software_mimic_joints` (グリッパーの従属関節を PhysX の mimic で動かしたか) を確認します。
+- **報告を書けない**: `docker/prepare_host.sh` をもう一度実行してください。書けない場合は内容をログに出します。
+- シミュレーションで接触がないことは、実機で接触しないことの保証になりません
+  (衝突形状の近似、接触モデル、追従誤差、実機との寸法差が残ります)。
+
 ## ROS 2 トピック
 
 | トピック | 向き | 内容 |
@@ -165,14 +276,15 @@ WebRTC クライアントのインストールやファイアウォールのポ�
 - URDF 変換: `physx` variant を選択し、慣性のない固定フレームリンクには
   シミュレーション用の質量 0.1 kg / 対角慣性 1e-4 kg·m² を補います。
   起動後は URDF の関節速度上限を物理エンジンにも設定します。
-- 自己干渉: C++ の計画側で防ぎます (Isaac Sim の PhysX 自己衝突は、OmniPicker の mimic/ループ機構で
-  関節状態が発散した例があるため無効のまま)。判定には URDF の衝突形状をそのまま使います:
+- 自己干渉: C++ の計画側で防ぎます。判定には URDF の衝突形状をそのまま使います:
   腕は球の集合、胴体・頭・右グリッパは凸包メッシュ
   (`third_party/g2_description/collision/g2_self_collision.yaml`)。各形状は可視メッシュを覆うだけ膨らませ
-  (腕 7 mm、胴体 9 mm)、さらに計画では 10 mm のすき間を残します。軌道はサンプル点だけでなく、
+  (腕 7 mm、胴体 9 mm)、さらに計画では 10 mm のすき間を残します。上腕と胴体は常に 12 mm 以内にあるため、
+  膨らませずに衝突形状どうしで 3 mm のすき間を確かめます。軌道はサンプル点だけでなく、
   サンプル間の動きも「関節の移動量 × 腕の長さ」の上限で確認します。
   計画段階で、往路・把持・持ち上げ・差し込み・退避・復路のすべての動作を事前に計画して確認し、
   通った候補だけを実行します。
+  Isaac Sim の PhysX 自己衝突は既定で無効です (`isaac.self_collision: false`)。有効にする手順は上の「5.」を参照。
 - パン: ドーム形のメッシュ (凸包の当たり判定)、質量 40 g、摩擦係数 `isaac.bun_friction`
 - 床: 固定台座の原点より下へ配置し、URDF の車輪 (下端 z=-0.04 m) が床に埋まらないようにします。
 - 全景カメラ: `/g2_sim/overview/rgb`。G2 全体とパンを映す固定カメラです。
@@ -205,6 +317,7 @@ WebRTC クライアントのインストールやファイアウォールのポ�
 - **パンが滑る / 弾かれる**: 設定ファイルの `isaac.gripper_stiffness`、`gripper_max_force`、`bun_friction` を調整してください (未調整の目安値です)。
 - **起動直後に関節が NaN になる**: 床と車輪の初期貫通を確認してください。
   ランチャーは非有限の関節位置・速度を検出すると停止します。エラーログを放置して再生し続けないでください。
+  `--self-collision on` のときは「5.」の段階確認で、どの組が接触したかを先に確かめてください。
 
 ## 参考: Ubuntu 22.04 / 24.04 に直接入れる場合
 

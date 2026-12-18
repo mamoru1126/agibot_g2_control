@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <fstream>
 #include <random>
 
 using namespace g2;
@@ -75,10 +76,71 @@ TEST(SelfCollisionModel, LoadsTheG2Geometry) {
   EXPECT_TRUE(has("arm_l_link7", "arm_r_link7"));
 }
 
+TEST(SelfCollisionModel, ContactPairsAreCheckedWithoutPadding) {
+  // The upper arm stays within 12 mm of the torso hull, so its padded shapes always overlap; it is
+  // a contact pair checked on the unpadded shapes instead of an allowed (unchecked) pair.
+  const AppConfig cfg = test::loadDefaultConfig();
+  RobotModel model(test::modelOptions(cfg));
+  SelfCollisionModel self(cfg.robot.collision_model_path, model);
+  const auto contact = self.contactPairs();
+  ASSERT_EQ(contact.size(), 1u);
+  EXPECT_EQ(contact[0].first, std::make_pair(std::string("arm_l_link2"), std::string("body_link5")));
+  EXPECT_NEAR(contact[0].second, 0.003, 1e-12);
+
+  const auto find = [&](const Eigen::VectorXd& q) {
+    for (const auto& r : self.pairClearances(q)) {
+      if (r.body_a == "arm_l_link2" && r.body_b == "body_link5") return r;
+    }
+    ADD_FAILURE() << "arm_l_link2 / body_link5 is not checked";
+    return SelfCollisionResult{};
+  };
+  // Initial pose: 9.40 mm between the unpadded shapes (scripts/analyze_physx_self_collision.py
+  // computes the same value from the URDF).
+  Eigen::VectorXd q = test::initialConfiguration(model, cfg);
+  SelfCollisionResult r = find(q);
+  EXPECT_TRUE(r.contact_pair);
+  EXPECT_NEAR(r.shape_clearance * 1000.0, 9.40, 0.01);
+  EXPECT_NEAR(r.clearance, r.shape_clearance, 1e-12);  // contact detection: plain shape clearance
+  self.setPlanningMargin(0.01);
+  r = find(q);
+  EXPECT_NEAR(r.clearance, r.shape_clearance - 0.003 + 0.01, 1e-12);  // planner: required clearance
+
+  // Pose that an earlier plan reached (bun offset -0.1, 0.1): the upper arm enters the torso hull
+  // by 1.30 mm, which the allowed pair used to hide.
+  Vector7 arm;
+  arm << -0.311926, 1.61238, 1.39709, -2.0677, 1.25623, -0.0344951, 0.908338;
+  model.setArm(q, arm);
+  r = find(q);
+  EXPECT_NEAR(r.shape_clearance * 1000.0, -1.30, 0.01);
+  const SelfCollisionResult worst = self.check(q);
+  EXPECT_LT(worst.clearance, 0.01);
+  EXPECT_EQ(worst.body_a, "arm_l_link2");
+  EXPECT_EQ(worst.body_b, "body_link5");
+}
+
+TEST(SelfCollisionModel, RejectsAPairThatIsBothAllowedAndAContactPair) {
+  const AppConfig cfg = test::loadDefaultConfig();
+  RobotModel model(test::modelOptions(cfg));
+  const std::string path = ::testing::TempDir() + "g2_contact_pair_conflict.yaml";
+  {
+    std::ofstream f(path);
+    f << "moving_links: [arm_l_link1]\n"
+         "links:\n"
+         "  arm_l_link1: {spheres: [[0, 0, 0, 0.05]]}\n"
+         "  body_link5: {spheres: [[0, 0, 0, 0.1]]}\n"
+         "allowed_pairs:\n"
+         "  - [arm_l_link1, body_link5]\n"
+         "contact_pairs:\n"
+         "  - {links: [body_link5, arm_l_link1], clearance: 0.0}\n";
+  }
+  EXPECT_THROW(SelfCollisionModel(path, model), std::runtime_error);
+}
+
 TEST(SelfCollisionModel, InitialPoseIsClearAndAttachedBodiesAreChecked) {
   const AppConfig cfg = test::loadDefaultConfig();
   RobotModel model(test::modelOptions(cfg));
   SelfCollisionModel self(cfg.robot.collision_model_path, model);
+  self.setPlanningMargin(cfg.robot.self_collision_margin);
   const Eigen::VectorXd q = test::initialConfiguration(model, cfg);
   const SelfCollisionResult home = self.check(q);
   EXPECT_GT(home.clearance, cfg.robot.self_collision_margin) << home.body_a << " / " << home.body_b;

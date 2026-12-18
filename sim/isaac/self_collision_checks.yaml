@@ -1,0 +1,26 @@
+# PhysX 自己衝突の段階確認 (sim/isaac/run_g2_toaster_scene.py --check) の設定。
+# アプリを使わず、ランチャーが関節ドライブ (起動直後の保持と同じ剛性) に目標を与えて動かす。
+# 関節角は左腕 idx21..idx27 [rad]、グリッパーはシミュレータの主関節角 (設定 gripper.sim_*)。
+
+static_time: 2.0          # [s] static: 初期姿勢のまま保持
+gripper_time: 2.0         # [s] grippers: 左右のグリッパーを全開 -> 全閉 -> 全開 (各区間の移動時間)
+move_speed: 0.3           # [rad/s] arm / probe: 関節空間の移動の最大速度 (余弦補間)
+hold: 1.0                 # [s] 各目標での静止時間
+
+# 合否と途中停止の閾値
+max_tracking_error: 0.02  # [rad] 各段階の終わり (目標で静止した後) の指令との差
+max_joint_speed: 20.0     # [rad/s] これを超えたら発散とみなして止める
+max_penetration: 0.03     # [m] 自己接触の貫通がこれを超えたら止める
+
+poses:
+  # 前腕と胴体の衝突形状が 84.92 mm 離れる姿勢 (C++ テストの kForearmSeparated)。自己接触なしを期待する
+  separated: [1.080648, -1.553410, -0.747731, -1.634649, -0.457345, -0.377340, -0.203171]
+  # 初期姿勢から kForearmIntersecting へ 90 % 進んだ姿勢。URDF の衝突形状では前腕 (arm_l_link5) が
+  # 腰 (body_link4) の凸包に 5.3 mm 入り、ほかの組は 8.8 mm 以上離れる
+  # (scripts/analyze_physx_self_collision.py の形状で計算)。接触の検出と応答を確かめる
+  probe: [1.861210, -1.500803, -1.039046, -1.675960, 1.380905, 0.583406, 0.552941]
+
+# probe で必ず現れるべき自己接触: 1 つ目の組のリンクと 2 つ目の組のリンクの接触
+expect_probe_contact:
+  - [arm_l_link5, arm_l_link6, arm_l_link7]
+  - [body_link2, body_link3, body_link4, body_link5]
