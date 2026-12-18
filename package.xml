@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>agibot_g2_control</name>
+  <version>0.1.0</version>
+  <description>
+    AgiBot G2 left-arm bread-to-toaster task (C++): perception with the head and left-wrist RGB-D cameras,
+    IK with Pinocchio, joint impedance servo through GDK 4.2.5, mock and Isaac Sim backends.
+  </description>
+  <maintainer email="mamoru1126@users.noreply.github.com">mamoru1126</maintainer>
+  <license>TODO</license>
+
+  <buildtool_depend>cmake</buildtool_depend>
+
+  <depend>eigen</depend>
+  <depend>pinocchio</depend>
+  <depend>libopencv-dev</depend>
+  <depend>yaml-cpp</depend>
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+
+  <test_depend>gtest</test_depend>
+
+  <export>
+    <build_type>cmake</build_type>
+  </export>
+</package>

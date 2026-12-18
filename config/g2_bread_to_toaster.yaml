@@ -1,0 +1,176 @@
+# AgiBot G2: 左腕でパンを掴んでトースター (Panasonic NT-D700 相当) に入れるタスクの設定。
+# 単位は SI (m, rad, kg, s)。相対パスはこのファイルの場所が基準。
+# モック・Isaac Sim・実機 (GDK 4.2.5) の 3 つのバックエンドと Isaac Sim ランチャーが共通で読む。
+
+robot:
+  # 運動学・動力学モデル (genie_sim_robot_model の G2 crs + OmniPicker から生成)
+  urdf: ../third_party/g2_description/urdf/g2_crs_omnipicker.urdf
+  # TCP = 指先中心。URDF に無い場合は tcp_parent_frame からのオフセットで追加する
+  tcp_frame: gripper_l_center_link
+  tcp_parent_frame: gripper_l_base_link
+  tcp_offset_xyz: [0.0, 0.0, 0.13008]
+  tcp_offset_rpy: [0.0, 0.0, -1.5707963267948966]
+  joint_limit_margin: 0.05        # [rad] 関節リミットから離す量
+  max_joint_velocity: 0.6         # [rad/s]
+  max_joint_acceleration: 1.5     # [rad/s^2]
+  max_tracking_error: 0.25        # [rad] 指令と実測の差がこれを超えたら停止
+  # 関節インピーダンスモード (GDK control mode 3) の剛性 [N m/rad]。
+  # GDK の範囲: J1-3 50-500, J4 60-600, J5-7 30-300
+  impedance_kp: [300, 300, 300, 360, 150, 150, 150]
+  servo_rate_hz: 100              # MoveArmJointServo を送る周期
+  servo_control_period: 0.012     # 指令周期より少し長くする (GDK の推奨)
+  home_from_current: true         # true: 開始時の姿勢を「初期姿勢」とする
+  home_joints: [0.6, -0.7854, 0.5, -2.0, 0.0, -0.9599, 0.0]     # home_from_current: false のとき
+  settle_tolerance: 0.02          # [rad]
+  settle_timeout: 2.0             # [s]
+
+gripper:
+  group: left_tool
+  open_position: -0.785           # GDK の left_tool 位置 (全開)
+  closed_position: 0.0            # (全閉)
+  # GDK 位置 -> 指の開き幅 [m] (OmniPicker URDF の運動学から計算)
+  opening_table:
+    - [-0.785, 0.0844]
+    - [-0.714, 0.0790]
+    - [-0.642, 0.0733]
+    - [-0.571, 0.0673]
+    - [-0.500, 0.0610]
+    - [-0.428, 0.0546]
+    - [-0.357, 0.0480]
+    - [-0.285, 0.0404]
+    - [-0.214, 0.0309]
+    - [-0.143, 0.0206]
+    - [-0.071, 0.0104]
+    - [0.000, 0.0000]
+  opening_margin: 0.012           # [m] アプローチ時はパン直径 + これだけ開く
+  squeeze: 0.02                   # [m] 把持時はパン直径 - これだけの幅を指令
+  grasp_check_margin: 0.006       # [m] 計測開き幅が指令 + これ以上なら把持成功
+  move_time: 1.2                  # [s]
+  velocity: 1.0                   # [rad/s]
+  sim_joint: idx31_gripper_l_inner_joint1   # シミュレータで駆動するグリッパー関節
+  sim_scale: 1.0                  # シミュレータ関節角 = sim_scale * GDK 位置 + sim_offset
+  sim_offset: 0.0
+
+cameras:
+  # 光学座標系 (OpenCV: x 右, y 下, z 前) の親リンクからの姿勢。
+  # 実機では GDK の TF (GetTfFromSensor) と内部パラメータで上書きされる。
+  head:
+    parent_frame: head_link3
+    translation: [0.10237, 0.02375, 0.10256]
+    rotation_xyzw: [-0.59451, 0.594544, -0.378729, 0.386832]
+    width: 640
+    height: 400
+    fx: 305.6425170898
+    fy: 305.6007080078
+    cx: 318.7979431152
+    cy: 202.4943847656
+    distortion: []
+    depth_scale: 0.001            # 16bit 深度の単位 [m]
+    max_depth: 3.0
+  hand_left:
+    # シミュレーション用の仮の取り付け位置 (OmniPicker のカメラ外形から推定)
+    parent_frame: arm_l_end_link
+    translation: [-0.015, -0.085, 0.080]
+    rotation_xyzw: [-0.21644, 0.0, 0.0, 0.97630]
+    width: 640
+    height: 480
+    fx: 380.0
+    fy: 380.0
+    cx: 320.0
+    cy: 240.0
+    distortion: []
+    depth_scale: 0.001
+    max_depth: 2.0
+
+perception:
+  bun:
+    hsv_low: [5, 60, 70]          # OpenCV HSV (H: 0-180)
+    hsv_high: [30, 255, 255]
+    min_area_px: 300
+    morph_kernel: 5
+    support_band_px: 12           # テーブル面推定に使うパン周囲の帯の幅
+    min_diameter: 0.04
+    max_diameter: 0.12
+    min_height: 0.025
+    max_height: 0.09
+    max_depth: 2.5
+
+toaster:
+  # 底面中心 (テーブル上) の位置と向き。yaw = pi で扉がロボット側 (-x) を向く
+  base_center: [0.784, 0.0, 0.80]
+  yaw: 3.141592653589793
+  body_size: [0.328, 0.341, 0.269]     # 奥行き, 幅, 高さ (NT-D700 外形 34.1 x 32.8 x 26.9 cm)
+  cavity_size: [0.25, 0.26, 0.095]     # 奥行き, 幅, 高さ (庫内 26.0 x 25.0 x 9.5 cm)
+  cavity_floor_height: 0.06            # 本体底面から庫内床まで (推定)
+  cavity_lateral_offset: -0.04         # 庫内中心の左右オフセット (トースター座標の y)
+  rack_height: 0.015                   # 庫内床から焼き網まで (推定)
+  door_length: 0.12                    # 開いた扉の長さ (シミュレーション用)
+  door_thickness: 0.02
+
+task:
+  approach_pitch: 0.1745          # [rad] アプローチ方向を下向きに傾ける (手首とカメラがテーブルに当たらないように)
+  place_pitch: 0.0                # [rad] 挿入時の手の傾き (手先カメラがトースター前面に当たらないように)
+  grasp_height_ratio: 0.45        # TCP の高さ / パンの高さ (希望値)
+  min_tcp_height: 0.036           # [m] 指の厚み (片側 3.0 cm) + 余裕
+  tcp_top_margin: 0.012           # [m] TCP はパン上端からこれ以上下
+  pregrasp_distance: 0.15         # [m] 把持前姿勢 (ここで手先カメラで再計測)
+  via_height: 0.12                # [m] 把持前姿勢の上の経由点
+  lift_height: 0.06
+  approach_yaw_limit: 0.6         # [rad]
+  yaw_origin: [0.25, 0.20]        # アプローチ方向はこの点からパンへ向かう向き
+  preplace_clearance: 0.12        # [m] 庫内に入れる前に開口部の手前で止まる距離
+  place_clearance: 0.005          # [m] 網の上でパンを離す前の隙間
+  place_depth: 0.04               # [m] 開口面から奥への TCP の挿入量 (手先カメラが前面に当たらない範囲)
+  retreat_distance: 0.15
+  retreat_up: 0.10
+  bun_mass: 0.04                  # [kg] SetPayload に使う
+  set_payload: true
+  max_detection_attempts: 3
+  max_head_wrist_disagreement: 0.05
+  contact_torque_threshold: 6.0   # [N m] これを超える外力トルクで停止 (接触を許す区間を除く)
+  linear_speed: 0.05              # [m/s] 直線移動の平均速度
+  angular_speed: 0.5              # [rad/s]
+  return_home: true
+
+scene:
+  # モックと Isaac Sim のシーン (実機では使わない)
+  # 腰・頭は Genie Sim の初期姿勢 (頭は少し下向き)。左腕はトースターの上から外した構え
+  initial_joints:
+    idx03_body_joint3: 0.349066
+    idx13_head_joint3: 0.35
+    idx21_arm_l_joint1: 0.6
+    idx22_arm_l_joint2: -0.785398
+    idx23_arm_l_joint3: 0.5
+    idx24_arm_l_joint4: -2.0
+    idx26_arm_l_joint6: -0.959931
+    idx62_arm_r_joint2: -0.785398
+    idx64_arm_r_joint4: -1.308997
+    idx66_arm_r_joint6: -0.959931
+  table_height: 0.80
+  table_center: [0.75, 0.10]
+  table_size: [0.70, 1.00]
+  bun_xy: [0.55, 0.30]
+  bun_diameter: 0.068
+  bun_height: 0.052
+  bun_mass: 0.04
+
+sim:
+  # シミュレータ内の G2 コントローラ (PD は物理エンジンの関節ドライブ、重力補償はフィードフォワード)
+  # 減衰 = 2 * 0.7 * sqrt(kp * M_ii) (初期姿勢の慣性行列の対角成分から計算)
+  joint_damping: [23.0, 25.0, 14.0, 15.0, 2.1, 2.4, 2.4]   # [N m s/rad]
+  position_mode_kp: [1500, 1500, 1500, 1500, 1500, 1500, 1500]
+  physics_rate: 1000.0            # [Hz] モックの積分周期
+  depth_noise: 0.001              # [m] モックの深度ノイズ
+  seed: 1
+  topic_prefix: /g2_sim           # Isaac Sim の ROS 2 トピック
+  clock_timeout: 10.0             # [s] /clock が進まないときに諦めるまでの時間
+
+isaac:
+  # Isaac Sim ランチャー (sim/isaac/run_g2_toaster_scene.py) の設定
+  robot_urdf: ../build/g2_model/g2_crs_omnipicker.urdf   # scripts/setup_g2_model.sh が生成
+  physics_hz: 240
+  render_hz: 60
+  gripper_stiffness: 50.0         # [N m/rad] グリッパ主関節と従属関節のドライブ (未調整の目安値)
+  gripper_damping: 2.0            # [N m s/rad]
+  gripper_max_force: 3.0          # [N m] 指の把持力の上限
+  bun_friction: 1.0
