@@ -1,0 +1,152 @@
+# G2 (腕: crs、グリッパ: OmniPicker) の自己干渉モデル
+#
+# 出典: AgibotTech/genie_sim_robot_model (Apache-2.0) commit fb6de335f6a293605204a17608cf0b22b1fef6de
+#   robots/genie/g2/g2_crs_omnipicker.urdf.xacro の <collision> 要素をそのまま写したもの。
+#   - 腕: 球の集合 (URDF のまま)
+#   - 胴体・頭・右グリッパ: 凸包メッシュ (meshes/collision/ にコピー)
+#   - body_link1 の円柱は外接する直方体に置き換え
+#   - body_link5 の首 (可視メッシュにあるが凸包に含まれない部分) を直方体で追加
+#
+# padding: 各形状をこの分だけ膨らませる。可視メッシュとの差の実測値
+#   (腕の球: 最大 6.8 mm はみ出し、胴体の凸包: 最大 8.8 mm はみ出し) を覆う値。
+sphere_padding: 0.007
+hull_padding: 0.009
+# 指令する左腕と、それに付く物体 (グリッパ、パン) の点が関節軸から離れうる距離の上限 [m]
+moving_reach: 1.0
+moving_links: [arm_l_link1, arm_l_link2, arm_l_link3, arm_l_link4, arm_l_link5, arm_l_link6, arm_l_link7]
+links:
+  body_link1:
+    boxes:
+      - {center: [0, 0, 0], rpy: [1.5708, -0, 0], size: [0.178292, 0.178292, 0.153391]}
+      - {center: [0, 0, 0.36], rpy: [1.5708, -0, 0], size: [0.178292, 0.178292, 0.153391]}
+      - {center: [-0.024457, 0, 0.18], rpy: [0, 0, 0], size: [0.085594, 0.176618, 0.351288]}
+      - {center: [-0.009824, 0.075429, 0.180136], rpy: [0, 0, 0], size: [0.112587, 0.027062, 0.240828]}
+      - {center: [-0.009824, -0.075429, 0.180136], rpy: [0, 0, 0], size: [0.112587, 0.027062, 0.240828]}
+  body_link2:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/G2/body_link2.STL
+  body_link3:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/G2/body_link3.STL
+  body_link4:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/G2/body_link4_1.STL
+      - ../meshes/collision/G2/body_link4_2.STL
+      - ../meshes/collision/G2/body_link4_3.STL
+  body_link5:
+    boxes:
+      - {center: [-0.0125, 0, 0.505], rpy: [0, 0, 0], size: [0.125, 0.12, 0.13]}   # 首
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/G2/body_link5.STL
+  head_link3:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/G2/head_link3.STL
+  arm_l_link1:
+    spheres:   # [x, y, z, radius]
+      - [-0.000495911, -1.94548e-19, 0.178532, 0.0630031]
+      - [-0.00906754, -0.00452661, 0.121429, 0.063101]
+  arm_l_link2:
+    spheres:   # [x, y, z, radius]
+      - [-0.00497437, 0.00695419, -0.013385, 0.0749826]
+      - [-0.00450134, 0.00721741, 0.0133584, 0.0749834]
+      - [0.00102234, 0.10947, 0.00125504, 0.0616553]
+  arm_l_link3:
+    spheres:   # [x, y, z, radius]
+      - [0.000732422, -0.00011957, 0.195026, 0.0660352]
+      - [0.0148926, -0.00160574, 0.284405, 0.0616288]
+  arm_l_link4:
+    spheres:   # [x, y, z, radius]
+      - [-0.00317383, 0.00458936, -0.0118336, 0.0699134]
+      - [-0.00482178, 0.00458936, 0.0118151, 0.0690759]
+      - [-0.0123291, 0.0924999, 0.00394058, 0.0545313]
+  arm_l_link5:
+    spheres:   # [x, y, z, radius]
+      - [0.00146484, 0.0244125, 0.217129, 0.052102]
+      - [-0.00158691, -0.0244813, 0.217918, 0.05214]
+      - [0.00146484, 0.0284125, 0.287129, 0.052102]
+      - [-0.00158691, -0.0284813, 0.289178, 0.05214]
+      - [-0.000976563, 0.00317946, 0.156815, 0.0544705]
+  arm_l_link6:
+    spheres:   # [x, y, z, radius]
+      - [1.4375e-18, -1.72932e-19, 5.75539e-19, 0.0523497]
+  arm_l_link7:
+    spheres:   # [x, y, z, radius]
+      - [0.0591483, 0, 0, 0.04458]
+      - [0, 0, 0.02, 0.04458]
+      - [0, 0, -0.02, 0.04458]
+  arm_r_link1:
+    spheres:   # [x, y, z, radius]
+      - [-0.000495911, -1.94548e-19, 0.178532, 0.0630031]
+      - [-0.00906754, -0.00452661, 0.121429, 0.063101]
+  arm_r_link2:
+    spheres:   # [x, y, z, radius]
+      - [-0.00497437, 0.00695419, -0.013385, 0.0749826]
+      - [-0.00450134, 0.00721741, 0.0133584, 0.0749834]
+      - [0.00102234, 0.10947, 0.00125504, 0.0616553]
+  arm_r_link3:
+    spheres:   # [x, y, z, radius]
+      - [0.000732422, -0.00011957, 0.195026, 0.0660352]
+      - [0.0148926, -0.00160574, 0.284405, 0.0616288]
+  arm_r_link4:
+    spheres:   # [x, y, z, radius]
+      - [-0.00317383, 0.00458936, -0.0118336, 0.0699134]
+      - [-0.00482178, 0.00458936, 0.0118151, 0.0690759]
+      - [-0.0123291, 0.0924999, 0.00394058, 0.0545313]
+  arm_r_link5:
+    spheres:   # [x, y, z, radius]
+      - [0.00146484, 0.0244125, 0.217129, 0.052102]
+      - [-0.00158691, -0.0244813, 0.217918, 0.05214]
+      - [0.00146484, 0.0284125, 0.287129, 0.052102]
+      - [-0.00158691, -0.0284813, 0.289178, 0.05214]
+      - [-0.000976563, 0.00317946, 0.156815, 0.0544705]
+  arm_r_link6:
+    spheres:   # [x, y, z, radius]
+      - [1.4375e-18, -1.72932e-19, 5.75539e-19, 0.0523497]
+  arm_r_link7:
+    spheres:   # [x, y, z, radius]
+      - [0.0591483, 0, 0, 0.04458]
+      - [0, 0, 0.02, 0.04458]
+      - [0, 0, -0.02, 0.04458]
+  gripper_r_camera_link:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/omnipicker/camera_link.STL
+  gripper_r_base_link:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/omnipicker/base_link.STL
+  gripper_r_inner_link1:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/omnipicker/inner_link1.STL
+  gripper_r_inner_link3:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/omnipicker/inner_link3.STL
+  gripper_r_inner_link4:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/omnipicker/inner_link4.STL
+  gripper_r_inner_link2:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/omnipicker/inner_link2.STL
+  gripper_r_outer_link1:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/omnipicker/outer_link1.STL
+  gripper_r_outer_link3:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/omnipicker/outer_link3.STL
+  gripper_r_outer_link4:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/omnipicker/outer_link4.STL
+  gripper_r_outer_link2:
+    meshes:    # convex hulls (STL)
+      - ../meshes/collision/omnipicker/outer_link2.STL
+# 形の上で常に接している (または接していてよい) 組。ここに無い組はすべて検査する
+allowed_pairs:
+  - [arm_l_link1, body_link5]    # 肩の取り付け部 (常に約 4 mm)
+  - [arm_l_link2, body_link5]
+  - [arm_l_link1, arm_l_link2]   # 隣り合うリンク
+  - [arm_l_link2, arm_l_link3]
+  - [arm_l_link3, arm_l_link4]
+  - [arm_l_link4, arm_l_link5]
+  - [arm_l_link5, arm_l_link6]
+  - [arm_l_link5, arm_l_link7]
+  - [arm_l_link6, arm_l_link7]
+  - [arm_l_link6, gripper]       # 手首とグリッパ (常に約 18 mm)
+  - [arm_l_link7, gripper]

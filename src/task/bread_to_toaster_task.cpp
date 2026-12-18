@@ -100,10 +100,15 @@ bool BreadToToasterTask::setup(std::string* error) {
     model_->restrictArmLimits(limits->first, limits->second);
   }
   if (!executor_->initialize(error)) return false;
-  if (const auto collision =
-          checker_->checkSelfCollision(executor_->modelConfiguration(), executor_->armPosition())) {
-    *error = "初期姿勢が自己干渉: " + *collision;
-    return false;
+  {
+    const SelfCollisionResult self = checker_->selfClearance(executor_->modelConfiguration(), executor_->armPosition());
+    if (self.clearance < 0.0) {
+      *error = "初期姿勢が自己干渉: " + describeSelfCollision(self);
+      return false;
+    }
+    if (self.clearance < checker_->selfMargin()) {
+      G2_WARN("初期姿勢が体に近い状態です (" << describeSelfCollision(self) << ")。この姿勢より近づく動作はしません");
+    }
   }
   if (!robot_.setControlMode(ControlMode::kJointImpedance)) {
     *error = "関節インピーダンスモード (3) に切り替えられません";
@@ -202,14 +207,19 @@ std::optional<SampledTrajectory> BreadToToasterTask::planLinear(const Vector7& s
   return std::move(plan.trajectory);
 }
 
-ExecResult BreadToToasterTask::moveJoint(const Vector7& goal_in, const MotionOptions& options,
-                                         std::vector<Vector7>* used, const std::vector<Vector7>* route) {
+std::optional<BreadToToasterTask::JointPath> BreadToToasterTask::planJoint(const Vector7& start,
+                                                                         const Vector7& goal_in,
+                                                                         const std::vector<Vector7>* route,
+                                                                         std::string* error) const {
   const Eigen::VectorXd q_full = executor_->modelConfiguration();
   const double dt = executor_->servoPeriod();
-  const Vector7 start = executor_->lastCommand();
   const Vector7 goal = ik_->clampToLimits(goal_in);
-  if (const auto collision = checker_->checkSelfCollision(q_full, goal)) {
-    return ExecResult::failure("目標姿勢が自己干渉: " + *collision);
+  {
+    const SelfCollisionResult self = checker_->selfClearance(q_full, goal);
+    if (self.clearance < 0.0) {
+      if (error) *error = "目標姿勢が自己干渉: " + describeSelfCollision(self);
+      return std::nullopt;
+    }
   }
   const auto tcpOf = [&](const Vector7& q) {
     Eigen::VectorXd qf = q_full;
@@ -385,17 +395,78 @@ ExecResult BreadToToasterTask::moveJoint(const Vector7& goal_in, const MotionOpt
       G2_DEBUG("関節移動の候補 " << c + 1 << " は干渉: " << last_error);
       continue;
     }
-    if (c > 0) G2_INFO("干渉を避けるため経由点を使って移動します (候補 " << c + 1 << ")");
-    if (used) *used = waypoints[c];
-    for (size_t i = 0; i < candidates[c].size(); ++i) {
-      MotionOptions o = options;
-      o.settle = options.settle && i + 1 == candidates[c].size();
-      const ExecResult r = executor_->execute(candidates[c][i], o);
-      if (!r.ok) return r;
-    }
-    return {};
+    if (c > 0) G2_DEBUG("干渉を避けるため経由点を使います (候補 " << c + 1 << ")");
+    return JointPath{candidates[c], waypoints[c]};
   }
-  return ExecResult::failure("干渉しない関節移動が見つかりません: " + last_error);
+  if (error) *error = "干渉しない関節移動が見つかりません: " + last_error;
+  return std::nullopt;
+}
+
+ExecResult BreadToToasterTask::moveJoint(const Vector7& goal, const MotionOptions& options,
+                                         std::vector<Vector7>* used, const std::vector<Vector7>* route) {
+  std::string err;
+  const auto path = planJoint(executor_->lastCommand(), goal, route, &err);
+  if (!path) return ExecResult::failure(err);
+  if (!path->waypoints.empty()) G2_INFO("干渉を避けるため経由点 " << path->waypoints.size() << " 個を通って移動します");
+  if (used) *used = path->waypoints;
+  for (size_t i = 0; i < path->segments.size(); ++i) {
+    MotionOptions o = options;
+    o.settle = options.settle && i + 1 == path->segments.size();
+    const ExecResult r = executor_->execute(path->segments[i], o);
+    if (!r.ok) return r;
+  }
+  return {};
+}
+
+bool BreadToToasterTask::dryRun(const GraspPlan& grasp, const PlacePlan& place, const BunDetection& bun,
+                                Vector7* q_via, std::string* error) {
+  struct ClearBun {
+    CollisionChecker* c;
+    ~ClearBun() { c->clearCarriedBun(); }
+  } clear_bun{checker_.get()};
+  const auto step = [&](const char* name, const std::string& why) {
+    if (error) *error = std::string(name) + ": " + why;
+    return false;
+  };
+  std::string err;
+  // Outbound joint move to the first key pose.
+  const auto via = solveIk(grasp.via, home_, &err);
+  if (!via) return step("把持経由姿勢", err);
+  const auto outbound = planJoint(home_, *via, nullptr, &err);
+  if (!outbound) return step("把持経由姿勢への移動", err);
+  std::vector<Vector7> route = outbound->waypoints;
+  route.push_back(*via);
+  Vector7 q = *via;
+  const auto linear = [&](const char* name, const Pose& goal) {
+    const auto t = planLinear(q, goal, &err);
+    if (!t) return step(name, err);
+    q = t->goal();
+    return true;
+  };
+  if (!linear("把持前姿勢", grasp.pregrasp) || !linear("把持姿勢", grasp.grasp)) return false;
+  BunGeometry carried;
+  carried.diameter = bun.diameter;
+  carried.height = bun.height;
+  carried.bottom = bun.bottomCenter();
+  checker_->setCarriedBun(carried, grasp.grasp);
+  if (!linear("持ち上げ姿勢", grasp.lift)) return false;
+  if (!linear("トースター前姿勢", place.preplace)) {
+    const auto q_pre = solveIk(place.preplace, q, &err);
+    if (!q_pre) return step("トースター前姿勢", err);
+    const auto transfer = planJoint(q, *q_pre, nullptr, &err);
+    if (!transfer) return step("トースター前への移動", err);
+    q = *q_pre;
+  }
+  if (!linear("挿入姿勢", place.place) || !linear("載置姿勢", place.lowered)) return false;
+  checker_->clearCarriedBun();
+  if (!linear("退避姿勢", place.retreat)) return false;
+  if (config_.task.retreat_up > 0.0 && !linear("退避後姿勢", place.retreat_up)) return false;
+  if (config_.task.return_home) {
+    const std::vector<Vector7> back(route.rbegin(), route.rend());
+    if (!planJoint(q, home_, &back, &err)) return step("初期姿勢への移動", err);
+  }
+  if (q_via) *q_via = *via;
+  return true;
 }
 
 ExecResult BreadToToasterTask::moveLinear(const Pose& goal, const MotionOptions& options) {
@@ -481,15 +552,23 @@ TaskResult BreadToToasterTask::run() {
   G2_INFO("頭カメラ: パン中心 " << fmt(bun.center) << ", 直径 " << bun.diameter << " m, 高さ " << bun.height
                               << " m, テーブル高さ " << bun.table_z << " m");
 
-  // ------------------------------------------------------------------ plan + reachability check
+  // ------------------------------------------------------------------ plan (dry run of every motion)
   stage(TaskStage::kPlan);
-  auto place = planner_.planPlace(bun, &err);
-  if (!place) return fail(TaskStage::kPlan, err);
+  std::vector<PlacePlan> places;
+  std::string place_err;
+  for (const double lateral : config_.task.place_lateral_offsets) {
+    for (const double yaw_offset : config_.task.place_yaw_offsets) {
+      if (auto p = planner_.planPlace(bun, yaw_offset, lateral, &place_err)) places.push_back(*p);
+    }
+  }
+  if (places.empty()) return fail(TaskStage::kPlan, place_err);
   std::optional<GraspPlan> grasp;
+  std::optional<PlacePlan> place;
   std::optional<Vector7> q_via;
   {
     const double nominal = planner_.yawFor(bun);
     std::string reason = "no candidate";
+    int tried = 0;
     for (const double dyaw : {0.0, 0.3, -0.3, 0.6, -0.6}) {
       const double yaw = std::clamp(nominal + dyaw, -config_.task.approach_yaw_limit - 0.3,
                                     config_.task.approach_yaw_limit + 0.3);
@@ -499,45 +578,27 @@ TaskResult BreadToToasterTask::run() {
         reason = err;
         continue;
       }
-      // Reachability of every key pose (chained so that the solutions stay on one branch).
-      Vector7 ref = executor_->armPosition();
-      std::optional<Vector7> first;
-      bool ok = true;
-      const std::pair<const char*, const Pose*> key_poses[] = {
-          {"把持経由姿勢", &candidate->via}, {"把持前姿勢", &candidate->pregrasp},
-          {"把持姿勢", &candidate->grasp}, {"持ち上げ姿勢", &candidate->lift},
-          {"トースター前姿勢", &place->preplace}, {"挿入姿勢", &place->place},
-          {"載置姿勢", &place->lowered}, {"退避姿勢", &place->retreat},
-          {"退避後姿勢", &place->retreat_up}};
-      for (const auto& [name, p] : key_poses) {
-        const auto q = solveIk(*p, ref, &err);
-        if (!q) {
-          ok = false;
-          reason = std::string(name) + ": " + err;
-          G2_DEBUG("把持方向 " << yaw << " rad: " << reason);
+      for (const auto& p : places) {
+        ++tried;
+        Vector7 via;
+        if (dryRun(*candidate, p, bun, &via, &err)) {
+          grasp = candidate;
+          place = p;
+          q_via = via;
           break;
         }
-        if (!first) first = q;
-        ref = *q;
-      }
-      if (!ok) continue;
-      // The approach line must be collision-free.
-      const auto q_pre = solveIk(candidate->pregrasp, *first, &err);
-      if (!q_pre) {
         reason = err;
-        continue;
+        G2_DEBUG("把持方向 " << yaw << " rad / 差し込み (向き " << p.yaw_offset << " rad, 横 " << p.lateral
+                             << " m): " << err);
       }
-      if (!planLinear(*q_pre, candidate->grasp, &err)) {
-        reason = err;
-        G2_DEBUG("アプローチ方向 " << yaw << " rad は使えません: " << err);
-        continue;
-      }
-      if (dyaw != 0.0) G2_INFO("アプローチ方向を " << yaw << " rad に変更しました");
-      grasp = candidate;
-      q_via = first;
-      break;
+      if (grasp) break;
     }
-    if (!grasp) return fail(TaskStage::kPlan, reason);
+    if (!grasp) {
+      return fail(TaskStage::kPlan, "安全な動作計画が見つかりません (候補 " + std::to_string(tried) + " 組、最後の理由: " +
+                                        reason + ")");
+    }
+    G2_INFO("計画: 把持方向 " << grasp->yaw << " rad, 差し込み向き " << place->yaw_offset << " rad, 横方向 "
+                              << place->lateral << " m (全動作の干渉を確認済み)");
   }
 
   // ------------------------------------------------------------------ pre-grasp
@@ -662,7 +723,7 @@ TaskResult BreadToToasterTask::run() {
   // ------------------------------------------------------------------ retreat + home
   stage(TaskStage::kRetreat);
   r = moveLinear(place->retreat, contact);
-  if (r.ok) r = moveLinear(place->retreat_up);
+  if (r.ok && config_.task.retreat_up > 0.0) r = moveLinear(place->retreat_up);
   if (!r.ok) return fail(TaskStage::kRetreat, r.error);
   executor_->torqueEstimator().clearBias();
 

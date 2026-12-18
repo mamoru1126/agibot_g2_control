@@ -5,6 +5,8 @@
 robot:
   # 運動学・動力学モデル (genie_sim_robot_model の G2 crs + OmniPicker から生成)
   urdf: ../third_party/g2_description/urdf/g2_crs_omnipicker.urdf
+  collision_model: ../third_party/g2_description/collision/g2_self_collision.yaml   # 自己干渉の形状
+  self_collision_margin: 0.01     # 計画時に自己干渉形状どうしに残すすき間 [m] (形状自体も可視メッシュを覆う分だけ膨らませてある)
   # TCP = 指先中心。URDF に無い場合は tcp_parent_frame からのオフセットで追加する
   tcp_frame: gripper_l_center_link
   tcp_parent_frame: gripper_l_base_link
@@ -97,7 +99,7 @@ perception:
 
 toaster:
   # 底面中心 (テーブル上) の位置と向き。yaw = pi で扉がロボット側 (-x) を向く
-  base_center: [0.784, 0.0, 0.80]
+  base_center: [0.84, 0.0, 0.80]  # 手前に置きすぎると差し込み時に左前腕が胴体に当たる (docs/plan.md)
   yaw: 3.141592653589793
   body_size: [0.328, 0.341, 0.269]     # 奥行き, 幅, 高さ (NT-D700 外形 34.1 x 32.8 x 26.9 cm)
   cavity_size: [0.25, 0.26, 0.095]     # 奥行き, 幅, 高さ (庫内 26.0 x 25.0 x 9.5 cm)
@@ -118,11 +120,14 @@ task:
   lift_height: 0.06
   approach_yaw_limit: 0.6         # [rad]
   yaw_origin: [0.25, 0.20]        # アプローチ方向はこの点からパンへ向かう向き
-  preplace_clearance: 0.12        # [m] 庫内に入れる前に開口部の手前で止まる距離
+  preplace_clearance: 0.08        # [m] 庫内に入れる前に開口部の手前で止まる距離 (パンの前端が開口部から 4 cm 手前)
+  # 差し込みの候補 (この順に試し、全動作が干渉なく計画できた最初の組を使う)
+  place_lateral_offsets: [0.03, 0.05, 0.0]   # [m] 開口部の中でパンを左 (腕の側) へずらす量
+  place_yaw_offsets: [-0.1, 0.0]             # [rad] 差し込み方向の傾き (負: 左から斜めに)。手先カメラが前面に当たるので ±0.15 程度まで
   place_clearance: 0.005          # [m] 網の上でパンを離す前の隙間
   place_depth: 0.04               # [m] 開口面から奥への TCP の挿入量 (手先カメラが前面に当たらない範囲)
-  retreat_distance: 0.15
-  retreat_up: 0.10
+  retreat_distance: 0.08          # [m] 離した後に引く距離 (指先が開口部から 4 cm 外へ)
+  retreat_up: 0.05                # [m] 引いた後に上げる高さ (0 で省略)
   bun_mass: 0.04                  # [kg] SetPayload に使う
   set_payload: true
   max_detection_attempts: 3

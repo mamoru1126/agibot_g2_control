@@ -70,10 +70,22 @@ class BreadToToasterTask {
   bool setup(std::string* error);
   std::optional<BunDetection> detect(CameraId camera, std::string* error);
   std::optional<Vector7> solveIk(const Pose& target, const Vector7& reference, std::string* error) const;
-  // Joint-space move that avoids the toaster/table (may lift the hand first, come down last or
-  // pass through `route` waypoints). `used` receives the intermediate waypoints of the executed path.
+  struct JointPath {
+    std::vector<SampledTrajectory> segments;
+    std::vector<Vector7> waypoints;  // intermediate configurations
+  };
+  // Joint-space path that avoids the toaster/table and the robot itself (may lift the hand first,
+  // come down last or pass through `route` waypoints).
+  std::optional<JointPath> planJoint(const Vector7& start, const Vector7& goal, const std::vector<Vector7>* route,
+                                     std::string* error) const;
+  // Executes planJoint() from the last command. `used` receives the intermediate waypoints.
   ExecResult moveJoint(const Vector7& goal, const MotionOptions& options = {},
                        std::vector<Vector7>* used = nullptr, const std::vector<Vector7>* route = nullptr);
+  // Plans the whole task (outbound, approach, lift, transfer, insertion, retreat, return) for one
+  // grasp / place candidate without moving, so that a candidate is only used when every motion
+  // has a collision-free plan. `q_via` receives the configuration of the first key pose.
+  bool dryRun(const GraspPlan& grasp, const PlacePlan& place, const BunDetection& bun, Vector7* q_via,
+              std::string* error);
   // Straight TCP line, collision-checked before execution.
   ExecResult moveLinear(const Pose& goal, const MotionOptions& options = {});
   std::optional<SampledTrajectory> planLinear(const Vector7& start, const Pose& goal, std::string* error) const;

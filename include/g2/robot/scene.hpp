@@ -3,6 +3,7 @@
 #pragma once
 
 #include "g2/core/config.hpp"
+#include "g2/core/self_collision.hpp"
 #include "g2/core/types.hpp"
 #include "g2/perception/camera.hpp"
 
@@ -14,8 +15,6 @@
 #include <vector>
 
 namespace g2 {
-
-class RobotModel;
 
 struct OrientedBox {
   Pose pose = Pose::Identity();                    // box centre in the parent frame
@@ -43,9 +42,8 @@ struct BunGeometry {
 // Collision geometry of the OmniPicker + wrist camera in the TCP frame (from the convex meshes of
 // genie_sim_robot_model, fingers fully open).
 std::vector<OrientedBox> omnipickerCollisionBoxes();
-
-// Lower bound on the separation of bounding boxes enclosing the G2 torso and left forearm.
-double torsoLeftForearmSeparation(const RobotModel& model, const Eigen::VectorXd& q);
+// The same boxes covered by spheres (TCP frame), for the self-collision model.
+std::vector<CollisionSphere> omnipickerCollisionSpheres();
 
 class Scene {
  public:

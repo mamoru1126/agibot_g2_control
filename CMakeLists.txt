@@ -45,6 +45,7 @@ add_library(g2_core
   src/core/logging.cpp
   src/core/robot_model.cpp
   src/core/safety_monitor.cpp
+  src/core/self_collision.cpp
   src/core/trajectory.cpp)
 target_include_directories(g2_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -155,6 +156,7 @@ if(G2_BUILD_TESTS)
     test_bun_detector
     test_grasp_planner
     test_simulated_controller
+    test_self_collision
     test_task_mock)
   foreach(t IN LISTS G2_TESTS)
     add_executable(${t} tests/${t}.cpp tests/test_utils.cpp)

@@ -7,6 +7,7 @@
 #include "g2/core/config.hpp"
 #include "g2/core/gripper_mapping.hpp"
 #include "g2/core/robot_model.hpp"
+#include "g2/core/self_collision.hpp"
 #include "g2/robot/robot_interface.hpp"
 #include "g2/robot/scene.hpp"
 #include "g2/robot/simulated_controller.hpp"
@@ -74,6 +75,7 @@ class MockRobot : public RobotInterface {
   GripperMapping mapping_;
   Scene scene_;
   std::unique_ptr<RobotModel> plant_;
+  std::unique_ptr<SelfCollisionModel> self_;  // same self-collision geometry as the planner
   std::unique_ptr<SimulatedG2Controller> controller_;
   std::map<std::string, double> fixed_joints_;  // waist, head, right arm
   Eigen::VectorXd plant_q_;

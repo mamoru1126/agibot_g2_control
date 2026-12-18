@@ -31,6 +31,10 @@ struct CameraConfig {
 
 struct RobotConfig {
   std::string urdf_path;
+  // Self-collision geometry (third_party/g2_description/collision/g2_self_collision.yaml).
+  std::string collision_model_path;
+  // Required clearance between the (padded) collision shapes of the robot when planning [m].
+  double self_collision_margin = 0.01;
   std::string tcp_frame = "gripper_l_center_link";
   // Added to the URDF when it has no `tcp_frame` link (genie_sim_robot_model removed it).
   std::string tcp_parent_frame = "gripper_l_base_link";
@@ -108,6 +112,10 @@ struct TaskConfig {
   double approach_yaw_limit = 0.6;
   Eigen::Vector2d yaw_origin{0.25, 0.20};
   double preplace_clearance = 0.12;
+  // Placement candidates, tried in order (yaw offset of the insertion [rad], negative = from the
+  // left arm's side; lateral shift of the bun in the opening towards the left [m]).
+  std::vector<double> place_yaw_offsets = {0.0};
+  std::vector<double> place_lateral_offsets = {0.0};
   double place_clearance = 0.005;
   double place_depth = 0.04;         // [m] TCP beyond the toaster opening when placing
   double retreat_distance = 0.15;

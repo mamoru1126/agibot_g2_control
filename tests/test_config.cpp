@@ -46,11 +46,13 @@ TEST(Config, RelativeUrdfIsResolvedAgainstConfigDirectory) {
   const std::string path = dir + "/c.yaml";
   {
     std::ofstream f(path);
-    f << "robot:\n  urdf: models/robot.urdf\n  impedance_kp: [100, 100, 100, 100, 50, 50, 50]\n"
+    f << "robot:\n  urdf: models/robot.urdf\n  collision_model: models/collision.yaml\n"
+      << "  impedance_kp: [100, 100, 100, 100, 50, 50, 50]\n"
       << "task:\n  place_depth: 0.03\n";
   }
   const AppConfig cfg = loadConfig(path);
   EXPECT_EQ(cfg.robot.urdf_path, dir + "/models/robot.urdf");
+  EXPECT_EQ(cfg.robot.collision_model_path, dir + "/models/collision.yaml");
   EXPECT_DOUBLE_EQ(cfg.robot.impedance_kp[0], 100.0);
   EXPECT_DOUBLE_EQ(cfg.task.place_depth, 0.03);
   std::filesystem::remove_all(dir);
@@ -60,8 +62,19 @@ TEST(Config, WrongVectorSizeThrows) {
   const std::string path = std::filesystem::temp_directory_path().string() + "/g2_bad_config.yaml";
   {
     std::ofstream f(path);
-    f << "robot:\n  urdf: x.urdf\n  impedance_kp: [1, 2, 3]\n";
+    f << "robot:\n  urdf: x.urdf\n  collision_model: c.yaml\n  impedance_kp: [1, 2, 3]\n";
   }
   EXPECT_THROW(loadConfig(path), std::runtime_error);
   std::remove(path.c_str());
+}
+
+TEST(Config, CollisionModelIsRequired) {
+  // Without the self-collision geometry the planner could not keep the arm away from the body.
+  const std::string path = std::filesystem::temp_directory_path().string() + "/g2_no_collision.yaml";
+  {
+    std::ofstream f(path);
+    f << "robot:\n  urdf: x.urdf\n";
+  }
+  EXPECT_THROW(loadConfig(path), std::runtime_error);
+  std::filesystem::remove(path);
 }

@@ -111,6 +111,8 @@ AppConfig loadConfig(const std::string& path) {
   const YAML::Node r = root["robot"];
   RobotConfig& rc = cfg.robot;
   rc.urdf_path = resolvePath(cfg.base_dir, get<std::string>(r, "urdf", ""));
+  rc.collision_model_path = resolvePath(cfg.base_dir, get<std::string>(r, "collision_model", ""));
+  rc.self_collision_margin = get<double>(r, "self_collision_margin", rc.self_collision_margin);
   rc.tcp_frame = get<std::string>(r, "tcp_frame", rc.tcp_frame);
   rc.tcp_parent_frame = get<std::string>(r, "tcp_parent_frame", rc.tcp_parent_frame);
   if (r && (r["tcp_offset_xyz"] || r["tcp_offset_rpy"])) {
@@ -201,6 +203,11 @@ AppConfig loadConfig(const std::string& path) {
   kc.approach_yaw_limit = get<double>(k, "approach_yaw_limit", kc.approach_yaw_limit);
   kc.yaw_origin = getVec2(k, "yaw_origin", kc.yaw_origin);
   kc.preplace_clearance = get<double>(k, "preplace_clearance", kc.preplace_clearance);
+  if (k["place_yaw_offsets"]) kc.place_yaw_offsets = k["place_yaw_offsets"].as<std::vector<double>>();
+  if (k["place_lateral_offsets"]) kc.place_lateral_offsets = k["place_lateral_offsets"].as<std::vector<double>>();
+  if (kc.place_yaw_offsets.empty() || kc.place_lateral_offsets.empty()) {
+    throw std::runtime_error("config: task.place_yaw_offsets / place_lateral_offsets must not be empty");
+  }
   kc.place_clearance = get<double>(k, "place_clearance", kc.place_clearance);
   kc.place_depth = get<double>(k, "place_depth", kc.place_depth);
   kc.retreat_distance = get<double>(k, "retreat_distance", kc.retreat_distance);
@@ -235,6 +242,12 @@ AppConfig loadConfig(const std::string& path) {
   mc.topic_prefix = get<std::string>(m, "topic_prefix", mc.topic_prefix);
   mc.clock_timeout = get<double>(m, "clock_timeout", mc.clock_timeout);
 
+  if (rc.collision_model_path.empty()) {
+    throw std::runtime_error("config: robot.collision_model is required");
+  }
+  if (rc.self_collision_margin < 0.0) {
+    throw std::runtime_error("config: robot.self_collision_margin must not be negative");
+  }
   if (rc.urdf_path.empty()) {
     throw std::runtime_error("config: robot.urdf is required");
   }

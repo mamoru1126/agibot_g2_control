@@ -97,13 +97,17 @@ Pose GraspPlanner::flipped(const Pose& tcp) {
   return out;
 }
 
-std::optional<PlacePlan> GraspPlanner::planPlace(const BunDetection& bun, std::string* error) const {
+std::optional<PlacePlan> GraspPlanner::planPlace(const BunDetection& bun, double yaw_offset, double lateral,
+                                                 std::string* error) const {
   const auto fail = [&](const std::string& why) -> std::optional<PlacePlan> {
     if (error) *error = why;
     return std::nullopt;
   };
+  if (std::abs(yaw_offset) > 1.0) return fail("insertion yaw offset is too large");
   PlacePlan plan;
   plan.rack_z = rackHeight();
+  plan.yaw_offset = yaw_offset;
+  plan.lateral = lateral;
   const auto tcp_height = graspTcpHeight(task_, bun.height);
   if (!tcp_height) return fail("bun is too low for a side grasp");
   // The hand pitch changes from approach_pitch to place_pitch while carrying, which tilts the bun
@@ -122,27 +126,33 @@ std::optional<PlacePlan> GraspPlanner::planPlace(const BunDetection& bun, std::s
   if (bun.diameter + 0.02 > toaster_.cavity_size.y()) return fail("bun is too wide for the toaster cavity");
 
   const Pose toaster = toasterFrame();
-  plan.insert_direction = -(toaster.linear() * Eigen::Vector3d::UnitX());
+  const Eigen::Vector3d axis = -(toaster.linear() * Eigen::Vector3d::UnitX());  // straight into the cavity
+  const Eigen::Vector3d left(-axis.y(), axis.x(), 0.0);
+  plan.insert_direction = Eigen::AngleAxisd(yaw_offset, Eigen::Vector3d::UnitZ()) * axis;
   const Eigen::Vector3d& in = plan.insert_direction;
   const double yaw = std::atan2(in.y(), in.x());
   const Eigen::Quaterniond rot(sideGraspRotation(yaw, task_.place_pitch));
+  // Travel along `in` that takes the TCP place_depth beyond the opening plane.
+  const double depth = task_.place_depth / std::max(0.5, std::cos(yaw_offset));
 
-  Eigen::Vector3d place_p = openingCenter() + task_.place_depth * in;
+  Eigen::Vector3d place_p = openingCenter() + lateral * left.normalized() + depth * in;
   place_p.z() = tcp_z;
   plan.place = makePose(place_p, rot);
-  plan.preplace = makePose(place_p - (task_.place_depth + task_.preplace_clearance) * in, rot);
+  plan.preplace = makePose(place_p - (depth + task_.preplace_clearance) * in, rot);
   plan.lowered = makePose(place_p - Eigen::Vector3d(0.0, 0.0, task_.place_clearance + 0.002), rot);
-  plan.retreat = makePose(plan.lowered.translation() - (task_.place_depth + task_.retreat_distance) * in, rot);
+  plan.retreat = makePose(plan.lowered.translation() - (depth + task_.retreat_distance) * in, rot);
   plan.retreat_up = makePose(plan.retreat.translation() + Eigen::Vector3d(0.0, 0.0, task_.retreat_up), rot);
 
-  // The whole bun must end up behind the opening.
-  const Eigen::Vector3d bun_back = place_p - radius * std::cos(tilt) * in;
-  if (!insideCavity(Eigen::Vector3d(bun_back.x(), bun_back.y(), plan.rack_z + 0.5 * bun.height), -0.002)) {
-    return fail("bun would stick out of the toaster (increase task.place_depth)");
-  }
-  const Eigen::Vector3d bun_front = place_p + radius * in;
-  if (!insideCavity(Eigen::Vector3d(bun_front.x(), bun_front.y(), plan.rack_z + 0.5 * bun.height), 0.005)) {
-    return fail("place pose is not inside the toaster cavity (check the toaster configuration)");
+  // The whole bun must end up inside the cavity (behind the opening, clear of the side walls).
+  const double mid_z = plan.rack_z + 0.5 * bun.height;
+  for (int k = 0; k < 16; ++k) {
+    const double a = 2.0 * M_PI * k / 16.0;
+    const Eigen::Vector3d p(place_p.x() + radius * std::cos(a), place_p.y() + radius * std::sin(a), mid_z);
+    if (!insideCavity(p, -0.002)) {
+      const double toward_back = (p - place_p).dot(in);
+      if (toward_back < -0.5 * radius) return fail("bun would stick out of the toaster (increase task.place_depth)");
+      return fail("place pose is not inside the toaster cavity (check the toaster configuration)");
+    }
   }
   return plan;
 }

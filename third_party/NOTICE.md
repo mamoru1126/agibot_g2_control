@@ -13,6 +13,11 @@
   - リンク・関節・慣性パラメータ・関節リミットは変更していません
   - TCP フレーム (`gripper_l_center_link`) はファイルには含めず、アプリが読み込み時に追加します
 
+- 対象: `third_party/g2_description/collision/g2_self_collision.yaml` と `third_party/g2_description/meshes/collision/`
+  - 同じコミットの URDF の `<collision>` 要素 (腕の球、胴体・頭・グリッパの衝突メッシュ) を写したもの
+  - 変更点: 衝突メッシュを厳密な凸包 (qhull) に置き換え、`body_link1` の円柱を外接直方体に、
+    `body_link5` の首 (可視メッシュにあり衝突メッシュに無い部分) を直方体で追加
+
 Isaac Sim 用のメッシュ付き URDF は `scripts/setup_g2_model.sh` が同じコミットから
 `build/g2_model/` に生成します (リポジトリには含めません)。
 

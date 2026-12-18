@@ -244,6 +244,25 @@ Pose RobotModel::framePose(const Eigen::VectorXd& q, const std::string& frame) c
   return Impl::toPose(impl_->data->oMf[id]);
 }
 
+int RobotModel::frameIndex(const std::string& frame) const {
+  if (!impl_->model.existFrame(frame)) return -1;
+  return static_cast<int>(impl_->model.getFrameId(frame));
+}
+
+void RobotModel::framePoses(const Eigen::VectorXd& q, const std::vector<int>& frames,
+                            std::vector<Pose>& poses) const {
+  impl_->checkConfiguration(q);
+  pin::framesForwardKinematics(impl_->model, *impl_->data, q);
+  poses.resize(frames.size());
+  for (size_t i = 0; i < frames.size(); ++i) {
+    const int id = frames[i];
+    if (id < 0 || id >= static_cast<int>(impl_->model.frames.size())) {
+      throw std::invalid_argument("RobotModel::framePoses: invalid frame index");
+    }
+    poses[i] = Impl::toPose(impl_->data->oMf[static_cast<pin::FrameIndex>(id)]);
+  }
+}
+
 Pose RobotModel::relativePose(const Eigen::VectorXd& q, const std::string& from,
                               const std::string& to) const {
   impl_->checkConfiguration(q);

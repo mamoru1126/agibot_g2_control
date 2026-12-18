@@ -7,7 +7,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
+#include <utility>
 
 using namespace g2;
 
@@ -55,56 +57,79 @@ TEST(CollisionChecker, DetectsNonAdjacentSelfCollision) {
   EXPECT_TRUE(found) << "random arm configurations should exercise the non-adjacent self-collision check";
 }
 
-TEST(CollisionChecker, RejectsTorsoWristCollisionEvenAtTrajectoryStart) {
+namespace {
+
+// Left-arm configurations used by the self-collision tests (joint1..joint7, rad).
+const Vector7 kNearTorso =
+    (Vector7() << 1.95069, -1.51857, -0.976396, -1.68835, 1.5436, 0.638004, 0.618087).finished();
+const Vector7 kForearmIntersecting =
+    (Vector7() << 1.94559624, -1.51755858, -0.9799624, -1.68764468, 1.5343384, 0.63489598, 0.61437848).finished();
+const Vector7 kForearmSeparated =
+    (Vector7() << 1.0806477196243418, -1.553410400392121, -0.747730901212543, -1.6346494312497772,
+     -0.4573452433625089, -0.377339825580707, -0.20317122895846462).finished();
+// Free (about 31 mm), but the straight joint path from the initial pose sweeps the gripper
+// through the waist.
+const Vector7 kAcrossTheWaist =
+    (Vector7() << 2.03407, -1.24356, 1.03184, -1.4814, -1.91251, 0.768845, -0.000283368).finished();
+
+}  // namespace
+
+TEST(CollisionChecker, RejectsTorsoCollisionEvenAtTrajectoryStart) {
   const AppConfig cfg = test::loadDefaultConfig();
   RobotModel model(test::modelOptions(cfg));
   const Eigen::VectorXd q = test::initialConfiguration(model, cfg);
   CollisionChecker checker(model, cfg);
   const Vector7 home = model.arm(q);
-  const Vector7 near_torso =
-      (Vector7() << 1.95069, -1.51857, -0.976396, -1.68835, 1.5436, 0.638004, 0.618087).finished();
 
-  const auto collision = checker.checkSelfCollision(q, near_torso);
+  const auto collision = checker.checkSelfCollision(q, kNearTorso);
   ASSERT_TRUE(collision);
-  EXPECT_NE(collision->find("body_link5"), std::string::npos);
-  EXPECT_NE(collision->find("arm_l_link6"), std::string::npos);
+  EXPECT_NE(collision->find("body_link"), std::string::npos) << *collision;
+  EXPECT_LT(checker.selfClearance(q, kNearTorso).clearance, 0.0);
   EXPECT_FALSE(checker.checkSelfCollision(q, home));
 
   SampledTrajectory trajectory;
-  trajectory.points = {near_torso, home};
+  trajectory.points = {kNearTorso, home};
   const auto error = checker.checkTrajectory(trajectory, q);
   ASSERT_TRUE(error);
-  EXPECT_NE(error->find("自己干渉"), std::string::npos);
-  EXPECT_NE(error->find("sample 0"), std::string::npos);
+  EXPECT_NE(error->find("開始姿勢が自己干渉"), std::string::npos) << *error;
 
-  trajectory.points = {home, near_torso, home};
+  trajectory.points = {home, kNearTorso, home};
   const auto intermediate = checker.checkTrajectory(trajectory, q, 3);
   ASSERT_TRUE(intermediate);
-  EXPECT_NE(intermediate->find("sample 1"), std::string::npos);
+  EXPECT_NE(intermediate->find("sample 1"), std::string::npos) << *intermediate;
 }
 
-TEST(CollisionChecker, DetectsTorsoForearmOverlapBeyondTheWristSphere) {
-  AppConfig cfg = test::loadDefaultConfig();
-  const Vector7 intersecting =
-      (Vector7() << 1.94559624, -1.51755858, -0.9799624, -1.68764468, 1.5343384, 0.63489598, 0.61437848)
-          .finished();
+TEST(CollisionChecker, MatchesIndependentTorsoForearmMeasurements) {
+  // Distances between the torso collision hull (body_link5) and the forearm collision spheres
+  // (arm_l_link5) of the URDF, without padding, measured by the independent Python tool
+  // scripts/check_torso_forearm_clearance.py (log/2026-12-18-g2-self-collision.md).
+  const AppConfig cfg = test::loadDefaultConfig();
   RobotModel model(test::modelOptions(cfg));
-  const Eigen::VectorXd q = test::initialConfiguration(model, cfg);
+  const Eigen::VectorXd q0 = test::initialConfiguration(model, cfg);
   CollisionChecker checker(model, cfg);
-  EXPECT_FALSE(checker.checkSelfCollision(q, model.arm(q)));
-  Eigen::VectorXd intersecting_q = q;
-  model.setArm(intersecting_q, intersecting);
-  const double wrist_gap =
-      (model.framePose(intersecting_q, "body_link5").translation() -
-       model.framePose(intersecting_q, "arm_l_link6").translation()).norm() - 0.120 - 0.05235;
-  EXPECT_GT(wrist_gap, 0.004);
-  const auto collision = checker.checkSelfCollision(q, intersecting);
-  ASSERT_TRUE(collision);
-  EXPECT_NE(collision->find("body_link5"), std::string::npos);
-  EXPECT_NE(collision->find("arm_l_link5"), std::string::npos);
+  const SelfCollisionModel& self = checker.selfModel();
+  const double padding = self.spherePadding() + self.hullPadding();
+  const std::pair<Vector7, double> cases[] = {
+      {model.arm(q0), 233.05}, {kForearmIntersecting, -9.10}, {kForearmSeparated, 84.92}};
+  for (const auto& [arm, expected_mm] : cases) {
+    SCOPED_TRACE(::testing::Message() << "expected " << expected_mm << " mm");
+    Eigen::VectorXd q = q0;
+    model.setArm(q, arm);
+    bool found = false;
+    for (const auto& r : self.pairClearances(q)) {
+      if (r.body_a == "arm_l_link5" && r.body_b == "body_link5") {
+        EXPECT_NEAR((r.clearance + padding) * 1000.0, expected_mm, 0.05);
+        found = true;
+      }
+    }
+    EXPECT_TRUE(found);
+  }
+}
 
+TEST(CollisionChecker, MockReportsTorsoForearmOverlap) {
+  AppConfig cfg = test::loadDefaultConfig();
   for (int i = 0; i < kArmDof; ++i) {
-    cfg.scene.initial_joints[leftArmJointNames()[static_cast<size_t>(i)]] = intersecting[i];
+    cfg.scene.initial_joints[leftArmJointNames()[static_cast<size_t>(i)]] = kForearmIntersecting[i];
   }
   MockRobot robot(cfg);
   std::string error;
@@ -112,50 +137,43 @@ TEST(CollisionChecker, DetectsTorsoForearmOverlapBeyondTheWristSphere) {
   ASSERT_TRUE(robot.sleepUntil(0.02));
   bool found = false;
   for (const auto& event : robot.collisions()) {
-    if (event.part == "body_link5" && event.obstacle == "arm_l_link5 (self)") found = true;
+    if (event.obstacle.find("(self)") != std::string::npos &&
+        (event.obstacle.find("body_link") != std::string::npos || event.part.find("body_link") != std::string::npos)) {
+      found = true;
+    }
   }
   EXPECT_TRUE(found);
 }
 
-TEST(CollisionChecker, RejectsForearmContactBetweenTrajectorySamples) {
+TEST(CollisionChecker, RejectsTorsoContactBetweenTrajectorySamples) {
   const AppConfig cfg = test::loadDefaultConfig();
   RobotModel model(test::modelOptions(cfg));
   const Eigen::VectorXd q = test::initialConfiguration(model, cfg);
   CollisionChecker checker(model, cfg);
-  const Vector7 start =
-      (Vector7() << 2.87800149, -1.47359835, -0.16036725, -1.10029943, 0.65177576, 0.49309372, 1.0110153)
-          .finished();
-  const Vector7 goal =
-      (Vector7() << 1.01319099, -1.56151881, -1.79955755, -2.27498993, 2.41690104, 0.77669824, 0.21774166)
-          .finished();
-  ASSERT_FALSE(checker.checkSelfCollision(q, start));
-  ASSERT_FALSE(checker.checkSelfCollision(q, goal));
+  const Vector7 home = model.arm(q);
+  ASSERT_FALSE(checker.checkSelfCollision(q, home));
+  ASSERT_FALSE(checker.checkSelfCollision(q, kAcrossTheWaist));
+  // Only the two end points are sampled: the motion in between must still be checked.
   SampledTrajectory trajectory;
-  trajectory.points = {start, goal};
+  trajectory.points = {home, kAcrossTheWaist};
   const auto error = checker.checkTrajectory(trajectory, q);
   ASSERT_TRUE(error);
-  EXPECT_NE(error->find("左前腕"), std::string::npos);
+  EXPECT_NE(error->find("自己干渉"), std::string::npos) << *error;
 
-  Vector7 nearby = start;
+  Vector7 nearby = home;
   nearby[0] += 0.001;
-  trajectory.points = {start, nearby};
+  trajectory.points = {home, nearby};
   EXPECT_FALSE(checker.checkTrajectory(trajectory, q));
 }
 
-TEST(CollisionChecker, KeepsConservativeRejectionForSeparatedCollisionShapes) {
+TEST(CollisionChecker, AcceptsSeparatedCollisionShapes) {
+  // The enclosing boxes of the earlier check overlapped here although the collision shapes are
+  // 84.92 mm apart; the URDF geometry does not reject this pose.
   const AppConfig cfg = test::loadDefaultConfig();
   RobotModel model(test::modelOptions(cfg));
   const Eigen::VectorXd q = test::initialConfiguration(model, cfg);
-  const Vector7 candidate =
-      (Vector7() << 1.0806477196243418, -1.553410400392121, -0.747730901212543,
-       -1.6346494312497772, -0.4573452433625089, -0.377339825580707, -0.20317122895846462).finished();
-  Eigen::VectorXd proposed = q;
-  model.setArm(proposed, candidate);
-  // Independently measured URDF collision shapes are separated by 84.92 mm here, but the
-  // enclosing boxes overlap. Visual geometry and a route to this pose have not been certified.
-  EXPECT_LT(torsoLeftForearmSeparation(model, proposed), 0.0);
   CollisionChecker checker(model, cfg);
-  EXPECT_TRUE(checker.checkSelfCollision(q, candidate));
+  EXPECT_FALSE(checker.checkSelfCollision(q, kForearmSeparated));
 }
 
 TEST(TaskMock, RejectsMissingAndNonFiniteRightArmState) {
@@ -184,20 +202,18 @@ TEST(TaskMock, RejectsMissingAndNonFiniteRightArmState) {
   }
 }
 
-TEST(TaskMock, StopsBeforeMovingFromTorsoWristCollision) {
+TEST(TaskMock, StopsBeforeMovingFromTorsoCollision) {
   AppConfig cfg = test::loadDefaultConfig();
-  const Vector7 near_torso =
-      (Vector7() << 1.95069, -1.51857, -0.976396, -1.68835, 1.5436, 0.638004, 0.618087).finished();
   for (int i = 0; i < kArmDof; ++i) {
-    cfg.scene.initial_joints[leftArmJointNames()[static_cast<size_t>(i)]] = near_torso[i];
+    cfg.scene.initial_joints[leftArmJointNames()[static_cast<size_t>(i)]] = kNearTorso[i];
   }
   MockRobot robot(cfg);
   BreadToToasterTask task(robot, cfg);
   const TaskResult result = task.run();
   EXPECT_FALSE(result.success);
   EXPECT_EQ(result.stage, TaskStage::kSetup);
-  EXPECT_NE(result.error.find("body_link5"), std::string::npos);
-  EXPECT_NE(result.error.find("arm_l_link6"), std::string::npos);
+  EXPECT_NE(result.error.find("初期姿勢が自己干渉"), std::string::npos) << result.error;
+  EXPECT_NE(result.error.find("body_link"), std::string::npos) << result.error;
   EXPECT_EQ(robot.servoCommands(), 0);
 }
 
@@ -212,8 +228,10 @@ TEST(TaskMock, PutsTheBunIntoTheToaster) {
   const Eigen::Vector2d truth = cfg.scene.bun_xy;
   EXPECT_LT((result.head_detection->center.head<2>() - truth).norm(), 0.005);
   EXPECT_LT((result.wrist_detection->center.head<2>() - truth).norm(), 0.005);
-  // Bun centred laterally in the cavity and fully inside it.
-  EXPECT_NEAR(robot.bun().bottom.y(), -cfg.toaster.cavity_lateral_offset, 0.01);
+  // Bun fully inside the cavity (it may be shifted towards the arm side, task.place_lateral_offsets).
+  const double cavity_y = cfg.toaster.base_center.y() - cfg.toaster.cavity_lateral_offset;
+  EXPECT_LT(std::abs(robot.bun().bottom.y() - cavity_y),
+            0.5 * cfg.toaster.cavity_size.y() - 0.5 * cfg.scene.bun_diameter);
   const double front_x = cfg.toaster.base_center.x() - 0.5 * cfg.toaster.body_size.x();
   EXPECT_GT(robot.bun().bottom.x() - 0.5 * cfg.scene.bun_diameter, front_x);
   EXPECT_GT(robot.servoCommands(), 1000);
@@ -248,7 +266,7 @@ TEST(TaskMock, WorksWithoutWristCamera) {
 TEST(TaskMock, StopsOnRobotFault) {
   const AppConfig cfg = test::loadDefaultConfig();
   MockRobotOptions opt;
-  opt.fault_time = 0.1;  // during initialization, before planning can reject the placement
+  opt.fault_time = 12.0;  // during the motion towards the bun
   MockRobot robot(cfg, opt);
   BreadToToasterTask task(robot, cfg);
   const TaskResult result = task.run();

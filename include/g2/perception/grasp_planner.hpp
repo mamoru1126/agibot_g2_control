@@ -39,6 +39,8 @@ struct PlacePlan {
   Pose retreat_up;   // clear of the toaster
   Eigen::Vector3d insert_direction = Eigen::Vector3d::UnitX();
   double rack_z = 0.0;
+  double yaw_offset = 0.0;  // insertion direction relative to the toaster axis [rad]
+  double lateral = 0.0;     // TCP shift at the opening, to the left of the toaster axis [m]
 };
 
 class GraspPlanner {
@@ -48,7 +50,14 @@ class GraspPlanner {
   std::optional<GraspPlan> planGrasp(const BunDetection& bun, std::string* error = nullptr) const;
   // Same as planGrasp but keeps a given approach yaw (used after the wrist-camera refinement).
   std::optional<GraspPlan> planGrasp(const BunDetection& bun, double yaw, std::string* error = nullptr) const;
-  std::optional<PlacePlan> planPlace(const BunDetection& bun, std::string* error = nullptr) const;
+  std::optional<PlacePlan> planPlace(const BunDetection& bun, std::string* error = nullptr) const {
+    return planPlace(bun, 0.0, 0.0, error);
+  }
+  // yaw_offset: insertion direction rotated about z from the toaster axis (negative = coming from
+  // the left of the toaster as seen from the robot, i.e. from the left arm's side).
+  // lateral: TCP shift in the opening plane, to the left of the toaster axis [m].
+  std::optional<PlacePlan> planPlace(const BunDetection& bun, double yaw_offset, double lateral,
+                                     std::string* error = nullptr) const;
 
   // Toaster frame: origin at the centre of its footprint, x pointing out of the door.
   Pose toasterFrame() const;

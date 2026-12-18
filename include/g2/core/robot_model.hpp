@@ -64,6 +64,10 @@ class RobotModel {
 
   bool hasFrame(const std::string& frame) const;
   Pose framePose(const Eigen::VectorXd& q, const std::string& frame) const;
+  // Index of a frame for framePoses() (-1 if the frame does not exist).
+  int frameIndex(const std::string& frame) const;
+  // Poses of several frames from a single forward-kinematics pass.
+  void framePoses(const Eigen::VectorXd& q, const std::vector<int>& frames, std::vector<Pose>& poses) const;
   // Pose of frame `to` expressed in frame `from` (from_T_to).
   Pose relativePose(const Eigen::VectorXd& q, const std::string& from, const std::string& to) const;
   Pose tcpPose(const Eigen::VectorXd& q) const;
