@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-22.04
+    container: ros:humble
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ros-humble-pinocchio libopencv-dev libyaml-cpp-dev libgtest-dev libeigen3-dev cmake g++
+
+      - name: Configure (mock + Isaac Sim backend + GDK stub)
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DG2_WITH_ROS2=ON -DG2_GDK_STUB=ON
+
+      - name: Build
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          cmake --build build -j 2
+
+      - name: Test
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          ctest --test-dir build --output-on-failure
+
+      - name: Mock run
+        shell: bash
+        run: |
+          source /opt/ros/humble/setup.bash
+          ./build/g2_bread_to_toaster_mock
+
+      - name: Python syntax check (Isaac Sim launcher)
+        run: python3 -m py_compile sim/isaac/run_g2_toaster_scene.py
