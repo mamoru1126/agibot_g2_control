@@ -11,7 +11,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ros-${ROS_DISTRO}-pinocchio \
       ros-${ROS_DISTRO}-xacro \
+      ros-${ROS_DISTRO}-web-video-server \
       libopencv-dev \
+      ffmpeg \
       libyaml-cpp-dev \
       libgtest-dev \
       libeigen3-dev \

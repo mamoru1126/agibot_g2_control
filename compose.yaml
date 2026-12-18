@@ -13,6 +13,25 @@ x-ros-env: &ros-env
   FASTDDS_DEFAULT_PROFILES_FILE: /fastdds.xml
 
 services:
+  viewer:
+    image: agibot-g2-ros:jazzy
+    profiles: ["viewer"]
+    network_mode: host
+    environment:
+      <<: *ros-env
+    volumes:
+      - ./docker/fastdds.xml:/fastdds.xml:ro
+    command:
+      - ros2
+      - run
+      - web_video_server
+      - web_video_server
+      - --ros-args
+      - -p
+      - address:=127.0.0.1
+      - -p
+      - port:=8080
+
   ros:
     build:
       context: docker/ros

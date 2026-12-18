@@ -20,7 +20,7 @@ robot:
   servo_rate_hz: 100              # MoveArmJointServo を送る周期
   servo_control_period: 0.012     # 指令周期より少し長くする (GDK の推奨)
   home_from_current: true         # true: 開始時の姿勢を「初期姿勢」とする
-  home_joints: [0.6, -0.7854, 0.5, -2.0, 0.0, -0.9599, 0.0]     # home_from_current: false のとき
+  home_joints: [1.101730, -1.35, -1.570796, -1.570796, 0.0, 0.12, 0.0]     # home_from_current: false のとき
   settle_tolerance: 0.02          # [rad]
   settle_timeout: 2.0             # [s]
 
@@ -134,18 +134,25 @@ task:
 
 scene:
   # モックと Isaac Sim のシーン (実機では使わない)
-  # 腰・頭は Genie Sim の初期姿勢 (頭は少し下向き)。左腕はトースターの上から外した構え
+  # 腰・頭は Genie Sim の初期姿勢 (頭は少し下向き)。
+  # 両肘を90度曲げ、手先を前向きにする。トースターを避けるため上腕は少し外側へ開く。
   initial_joints:
     idx03_body_joint3: 0.349066
     idx13_head_joint3: 0.35
-    idx21_arm_l_joint1: 0.6
-    idx22_arm_l_joint2: -0.785398
-    idx23_arm_l_joint3: 0.5
-    idx24_arm_l_joint4: -2.0
-    idx26_arm_l_joint6: -0.959931
-    idx62_arm_r_joint2: -0.785398
-    idx64_arm_r_joint4: -1.308997
-    idx66_arm_r_joint6: -0.959931
+    idx21_arm_l_joint1: 1.101730
+    idx22_arm_l_joint2: -1.35
+    idx23_arm_l_joint3: -1.570796
+    idx24_arm_l_joint4: -1.570796
+    idx25_arm_l_joint5: 0.0
+    idx26_arm_l_joint6: 0.12
+    idx27_arm_l_joint7: 0.0
+    idx61_arm_r_joint1: -1.101730
+    idx62_arm_r_joint2: -1.35
+    idx63_arm_r_joint3: 1.570796
+    idx64_arm_r_joint4: -1.570796
+    idx65_arm_r_joint5: 0.0
+    idx66_arm_r_joint6: 0.12
+    idx67_arm_r_joint7: 0.0
   table_height: 0.80
   table_center: [0.75, 0.10]
   table_size: [0.70, 1.00]
@@ -168,10 +175,10 @@ sim:
 isaac:
   # Isaac Sim ランチャー (sim/isaac/run_g2_toaster_scene.py) の設定
   robot_urdf: ../build/g2_model/g2_crs_omnipicker.urdf   # scripts/setup_g2_model.sh が生成
-  physics_hz: 240
+  physics_hz: 1000
   render_hz: 60
   camera_frame_skip: 5            # カメラ画像は (N+1) フレームに 1 回だけ配信 (60 Hz 描画なら 10 Hz)
-  gripper_stiffness: 50.0         # [N m/rad] グリッパ主関節と従属関節のドライブ (未調整の目安値)
-  gripper_damping: 2.0            # [N m s/rad]
-  gripper_max_force: 3.0          # [N m] 指の把持力の上限
+  gripper_stiffness: 5.0          # [N m/rad] グリッパ主関節と従属関節のドライブ
+  gripper_damping: 0.05           # [N m s/rad]
+  gripper_max_force: 0.5          # [N m] 指の把持力の上限
   bun_friction: 1.0

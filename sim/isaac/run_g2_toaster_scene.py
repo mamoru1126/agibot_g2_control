@@ -74,7 +74,7 @@ except ImportError:  # pragma: no cover
     simulation_app.close()
     sys.exit(1)
 from isaacsim.core.utils.extensions import enable_extension  # noqa: E402
-from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade  # noqa: E402
+from pxr import Gf, PhysicsSchemaTools, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade  # noqa: E402
 
 for _ext in ("isaacsim.ros2.core", "isaacsim.ros2.bridge", "isaacsim.ros2.nodes", "isaacsim.sensors.physics.nodes",
              "isaacsim.core.nodes", "isaacsim.asset.importer.urdf"):
@@ -184,7 +184,7 @@ def add_box(stage, path, center, size, mat, collision=True):
 
 # --------------------------------------------------------------------------- robot
 def clean_urdf(urdf_path, out_path):
-    """Copy of the URDF without the Genie Sim extensions (loop_joint, collision_checking)."""
+    """Prepare a PhysX-compatible copy without Genie Sim extensions and massless frame links."""
     tree = ET.parse(urdf_path)
     root = tree.getroot()
     for el in root.findall("loop_joint"):
@@ -192,8 +192,18 @@ def clean_urdf(urdf_path, out_path):
     for link in root.findall("link"):
         for el in link.findall("collision_checking"):
             link.remove(el)
+        if link.find("inertial") is None:
+            inertial = ET.SubElement(link, "inertial")
+            ET.SubElement(inertial, "mass", {"value": "0.1"})
+            ET.SubElement(inertial, "inertia", {
+                "ixx": "0.0001", "ixy": "0", "ixz": "0",
+                "iyy": "0.0001", "iyz": "0", "izz": "0.0001",
+            })
     tree.write(out_path, encoding="utf-8", xml_declaration=True)
     return out_path
+
+
+URDF_PREPROCESS_VERSION = 5
 
 
 def convert_urdf(urdf_path, out_dir):
@@ -204,7 +214,9 @@ def convert_urdf(urdf_path, out_dir):
     try:
         with open(cache_file, "r", encoding="utf-8") as f:
             cache = json.load(f)
-        if cache.get("urdf") == urdf_path and cache.get("mtime") == stamp and os.path.isfile(cache.get("usd", "")):
+        if (cache.get("urdf") == urdf_path and cache.get("mtime") == stamp and
+                cache.get("preprocess_version") == URDF_PREPROCESS_VERSION and
+                os.path.isfile(cache.get("usd", ""))):
             log(f"cached robot USD: {cache['usd']}")
             return cache["usd"]
     except (OSError, ValueError):
@@ -225,7 +237,12 @@ def convert_urdf(urdf_path, out_dir):
     usd_path = URDFImporter(config).import_urdf()
     log(f"URDF -> USD: {usd_path}")
     with open(cache_file, "w", encoding="utf-8") as f:
-        json.dump({"urdf": urdf_path, "mtime": stamp, "usd": usd_path}, f)
+        json.dump({
+            "urdf": urdf_path,
+            "mtime": stamp,
+            "preprocess_version": URDF_PREPROCESS_VERSION,
+            "usd": usd_path,
+        }, f)
     return usd_path
 
 
@@ -241,6 +258,10 @@ def reference_robot(stage, usd_path, prim_path):
         prim.GetReferences().AddReference(usd_path, layer.rootPrims[0].path)
     else:
         raise RuntimeError(f"{usd_path} has no root prim")
+    physics_variant = prim.GetVariantSets().GetVariantSet("Physics")
+    if "physx" in physics_variant.GetVariantNames():
+        if not physics_variant.SetVariantSelection("physx"):
+            raise RuntimeError(f"could not select the PhysX variant in {usd_path}")
     return prim
 
 
@@ -393,7 +414,7 @@ def build_bun(stage):
     UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(mass)
     UsdPhysics.CollisionAPI.Apply(mesh.GetPrim())
     UsdPhysics.MeshCollisionAPI.Apply(mesh.GetPrim()).CreateApproximationAttr("convexHull")
-    mat = make_material(stage, "/World/Looks/Bun", (0.77, 0.51, 0.24), roughness=0.7,
+    mat = make_material(stage, "/World/Looks/Bun", (0.55, 0.22, 0.05), roughness=0.7,
                         friction=float(ISAAC.get("bun_friction", 1.0)))
     bind(mesh.GetPrim(), mat, physics=True)
     log(f"bun at ({x:.3f}, {y:.3f}) d={d} h={h}")
@@ -528,7 +549,10 @@ def main():
     sun.CreateIntensityAttr(2500.0)
     set_local_pose(sun.GetPrim(), (0.0, 0.0, 0.0), Gf.Quatd(0.9238795, 0.3826834, 0.0, 0.0))
     ground = make_material(stage, "/World/Looks/Ground", (0.42, 0.42, 0.42), friction=0.8)
-    add_box(stage, "/World/Ground", (0.0, 0.0, -0.026), (20.0, 20.0, 0.05), ground)
+    # The fixed-base URDF's wheels extend below its origin.
+    PhysicsSchemaTools.addGroundPlane(stage, "/World/Ground", "Z", 20.0,
+                                     Gf.Vec3f(0.0, 0.0, -0.06), Gf.Vec3f(0.42, 0.42, 0.42))
+    bind(stage.GetPrimAtPath("/World/Ground"), ground, physics=True)
 
     # Robot.
     urdf = ARGS.urdf or resolve(ISAAC.get("robot_urdf", "../build/g2_model/g2_crs_omnipicker.urdf"))
@@ -536,7 +560,6 @@ def main():
     if robot_usd is None:
         if not os.path.isfile(urdf):
             log(f"URDF not found: {urdf}\n  run scripts/setup_g2_model.sh first (see docs/isaac_sim.md)")
-            simulation_app.close()
             sys.exit(1)
         robot_usd = convert_urdf(urdf, ARGS.usd_cache)
     reference_robot(stage, robot_usd, "/World/G2")
@@ -544,6 +567,9 @@ def main():
     art_root = articulation_root(stage, "/World/G2")
     try:  # more solver iterations for stable finger contacts
         art_api = PhysxSchema.PhysxArticulationAPI.Apply(stage.GetPrimAtPath(art_root))
+        # OmniPicker mimic/loop mechanics destabilize broad PhysX self-collision in this USD.
+        # The C++ trajectory checker performs the conservative self-collision filtering instead.
+        art_api.CreateEnabledSelfCollisionsAttr(False)
         art_api.CreateSolverPositionIterationCountAttr(32)
         art_api.CreateSolverVelocityIterationCountAttr(4)
     except Exception as exc:  # noqa: BLE001
@@ -560,9 +586,13 @@ def main():
     g_max = float(ISAAC.get("gripper_max_force", 3.0))
     open_pos = float(gripper.get("sim_scale", 1.0)) * float(gripper["open_position"]) + float(gripper.get("sim_offset", 0.0))
     init[master] = open_pos
+    right_master = "idx71_gripper_r_inner_joint1"
+    right_followers = mimic_followers(urdf, right_master) if os.path.isfile(urdf) else {}
+    right_pos = init.setdefault(right_master, 0.0)
+    for name, (mult, off) in right_followers.items():
+        init[name] = mult * right_pos + off
     software_mimic = []
-    # The left arm holds its pose stiffly until the application sends its gains (like the real robot
-    # before the impedance mode is selected); after that the drives use the published kp / kd.
+    # Hold the arm until the application sends gains; keep the right gripper at safe finger gains.
     for name, prim in joints.items():
         if name == master:
             set_drive(prim, g_kp, g_kd, max_force=g_max, target_si=open_pos)
@@ -573,7 +603,12 @@ def main():
                 continue
             set_drive(prim, g_kp, g_kd, max_force=g_max, target_si=init[name])
             software_mimic.append(name)
-        else:  # left arm (until the app connects), waist, head, right arm, right gripper
+        elif name == right_master:
+            set_drive(prim, g_kp, g_kd, max_force=g_max, target_si=right_pos)
+        elif name in right_followers:
+            if not has_physx_mimic(prim):
+                set_drive(prim, g_kp, g_kd, max_force=g_max, target_si=init[name])
+        else:  # left arm (until the app connects), waist, head, and right arm
             set_drive(prim, 2.0e4, 2.0e2, max_force=1.0e6, target_si=init.get(name, 0.0))
     if software_mimic:
         log(f"gripper followers driven in software: {software_mimic}")
@@ -591,6 +626,19 @@ def main():
         path, w, h = add_camera(stage, parent, f"g2_{name}_camera", cam_cfg)
         cameras.append((name, path, w, h))
 
+    overview = UsdGeom.Camera.Define(stage, "/World/OverviewCamera")
+    overview.CreateClippingRangeAttr(Gf.Vec2f(0.01, 20.0))
+    overview.CreateFocalLengthAttr(18.0)
+    overview.CreateHorizontalApertureAttr(20.955)
+    overview.CreateVerticalApertureAttr(20.955 * 540 / 960)
+    view = Gf.Matrix4d().SetLookAt(Gf.Vec3d(-2.2, 2.5, 1.05), Gf.Vec3d(0.35, 0.0, 0.82),
+                                 Gf.Vec3d(0.0, 0.0, 1.0)).GetInverse()
+    set_local_pose(overview.GetPrim(), view.ExtractTranslation(), view.ExtractRotationQuat())
+    cameras.append(("overview", overview.GetPath().pathString, 960, 540))
+    if ARGS.livestream:
+        from isaacsim.core.utils.viewports import set_camera_view
+        set_camera_view(eye=np.array([-2.2, 2.5, 1.05]), target=np.array([0.35, 0.0, 0.82]))
+
     build_table(stage)
     build_toaster(stage)
     build_bun(stage)
@@ -602,12 +650,25 @@ def main():
     robot.initialize()
     dof_names = list(robot.dof_names)
     index = {n: i for i, n in enumerate(dof_names)}
+    if os.path.isfile(urdf):
+        limits = {
+            joint.get("name"): float(joint.find("limit").get("velocity"))
+            for joint in ET.parse(urdf).getroot().findall("joint")
+            if joint.find("limit") is not None and joint.find("limit").get("velocity") is not None
+        }
+        limited = [name for name in dof_names if name in limits]
+        robot._articulation_view.set_max_joint_velocities(
+            np.array([[limits[name] for name in limited]]),
+            joint_indices=np.array([index[name] for name in limited]))
     q0 = np.zeros(len(dof_names))
     for name, value in init.items():
         if name in index:
             q0[index[name]] = value
     robot.set_joint_positions(q0)
+    robot.set_joint_velocities(np.zeros(len(dof_names)))
     robot.apply_action(ArticulationAction(joint_positions=q0))
+    for _ in range(1000):
+        world.step(render=False)
     arm_idx = np.array([index[n] for n in LEFT_ARM])
     software_mimic = [f for f in software_mimic if f in index]
     log(f"{len(dof_names)} DOF, physics {PHYSICS_HZ:.0f} Hz, rendering {RENDER_HZ:.0f} Hz")
@@ -668,8 +729,19 @@ def main():
     log("ready: start g2_bread_to_toaster_isaac (see docs/isaac_sim.md)")
     while simulation_app.is_running():
         world.step(render=True)
-    simulation_app.close()
+        positions = robot.get_joint_positions()
+        velocities = robot.get_joint_velocities()
+        invalid = [
+            name for i, name in enumerate(dof_names)
+            if not np.isfinite(positions[i]) or not np.isfinite(velocities[i])
+        ]
+        if invalid:
+            log(f"non-finite articulation state: {invalid}")
+            raise RuntimeError("articulation state became non-finite")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        simulation_app.close()
