@@ -15,6 +15,8 @@
 
 namespace g2 {
 
+class RobotModel;
+
 struct OrientedBox {
   Pose pose = Pose::Identity();                    // box centre in the parent frame
   Eigen::Vector3d half = Eigen::Vector3d::Zero();  // half extents
@@ -41,6 +43,9 @@ struct BunGeometry {
 // Collision geometry of the OmniPicker + wrist camera in the TCP frame (from the convex meshes of
 // genie_sim_robot_model, fingers fully open).
 std::vector<OrientedBox> omnipickerCollisionBoxes();
+
+// Lower bound on the separation of bounding boxes enclosing the G2 torso and left forearm.
+double torsoLeftForearmSeparation(const RobotModel& model, const Eigen::VectorXd& q);
 
 class Scene {
  public:

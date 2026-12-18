@@ -37,11 +37,18 @@ MockRobot::MockRobot(const AppConfig& config, MockRobotOptions options)
     : config_(config), options_(options), mapping_(config.gripper), scene_(config), rng_(config.sim.seed) {
   std::vector<std::string> arm(leftArmJointNames().begin(), leftArmJointNames().end());
   plant_ = std::make_unique<RobotModel>(modelOptions(config, arm));
+  std::vector<std::string> controller_joints =
+      config.robot.model_joints.empty() ? RobotModel::defaultKeepJoints() : config.robot.model_joints;
+  for (const auto& name : RobotModel::defaultKeepJoints()) {
+    if (std::find(controller_joints.begin(), controller_joints.end(), name) == controller_joints.end()) {
+      controller_joints.push_back(name);
+    }
+  }
   controller_ = std::make_unique<SimulatedG2Controller>(
-      modelOptions(config, config.robot.model_joints.empty() ? RobotModel::defaultKeepJoints() : config.robot.model_joints),
-      config.sim, config.robot.impedance_kp);
+      modelOptions(config, controller_joints), config.sim, config.robot.impedance_kp);
 
   for (const auto& n : RobotModel::defaultKeepJoints()) fixed_joints_[n] = 0.0;
+  for (const auto& n : config.robot.model_joints) fixed_joints_.emplace(n, 0.0);
   for (const auto& n : rightArmJointNames()) fixed_joints_[n] = 0.0;
   for (const auto& [name, value] : config.scene.initial_joints) {
     if (fixed_joints_.count(name)) fixed_joints_[name] = value;
@@ -264,6 +271,88 @@ void MockRobot::checkCollisions() {
   for (const char* link : {"arm_l_link4", "arm_l_link5", "arm_l_link6", "arm_l_end_link"}) {
     const Eigen::Vector3d p = plant_->framePose(q, link).translation();
     if (scene_.insideObstacle(p, 0.045, &what)) addCollision(link, what, p);
+  }
+  // Conservative link-level self-collision check in the mock backend. Adjacent arm links and
+  // the end-link/gripper joint are intentionally excluded; non-adjacent robot parts are checked.
+  struct Sphere {
+    std::string name;
+    Eigen::Vector3d center;
+    double radius;
+  };
+  std::vector<Sphere> spheres;
+  const auto add = [&](const char* name, double radius) {
+    if (plant_->hasFrame(name)) {
+      spheres.push_back({name, plant_->framePose(q, name).translation(), radius});
+    }
+  };
+  add("body_link5", 0.120);
+  add("head_link3", 0.090);
+  for (const char* name : {"arm_l_link2", "arm_l_link3", "arm_l_link4",
+                           "arm_l_link5", "arm_l_link6", "arm_l_link7", "arm_l_end_link",
+                           "gripper_l_base_link"}) {
+    add(name, name == std::string("arm_l_link6") ? 0.05235
+          : name == std::string("arm_l_link7") ? 0.04458
+          : name == std::string("gripper_l_base_link") ? 0.055
+          : 0.075);
+  }
+  for (const char* name : {"arm_r_link2", "arm_r_link3", "arm_r_link4",
+                           "arm_r_link5", "arm_r_link6", "arm_r_link7", "arm_r_end_link",
+                           "gripper_r_base_link"}) {
+    add(name, name == std::string("gripper_r_base_link") ? 0.055 : 0.075);
+  }
+  for (size_t i = 0; i < spheres.size(); ++i) {
+    for (size_t j = i + 1; j < spheres.size(); ++j) {
+      const std::string& a = spheres[i].name;
+      const std::string& b = spheres[j].name;
+      const bool torsoForearm = (a == "body_link5" && b == "arm_l_link5") ||
+                                (b == "body_link5" && a == "arm_l_link5");
+      if (torsoForearm) continue;
+      const bool bodyWrist =
+          (a == "body_link5" &&
+           (b == "arm_r_link6" || b == "arm_r_link7" ||
+            b == "arm_r_end_link" || b.find("gripper_r") == 0)) ||
+          (b == "body_link5" &&
+           (a == "arm_r_link6" || a == "arm_r_link7" ||
+            a == "arm_r_end_link" || a.find("gripper_r") == 0));
+      if (bodyWrist) continue;
+      const bool adjacent =
+          (a == "arm_l_link2" && b == "arm_l_link3") || (b == "arm_l_link2" && a == "arm_l_link3") ||
+          (a == "arm_l_link3" && b == "arm_l_link4") || (b == "arm_l_link3" && a == "arm_l_link4") ||
+          (a == "arm_l_link4" && b == "arm_l_link5") || (b == "arm_l_link4" && a == "arm_l_link5") ||
+          (a == "arm_l_link5" && b == "arm_l_link6") || (b == "arm_l_link5" && a == "arm_l_link6") ||
+          (a == "arm_l_link6" && b == "arm_l_link7") || (b == "arm_l_link6" && a == "arm_l_link7") ||
+          (a == "arm_l_link7" && b == "arm_l_end_link") ||
+          (b == "arm_l_link7" && a == "arm_l_end_link") ||
+          (a == "arm_l_link6" && b == "arm_l_end_link") ||
+          (b == "arm_l_link6" && a == "arm_l_end_link") ||
+          (a == "arm_l_end_link" && b == "gripper_l_base_link") ||
+          (b == "arm_l_end_link" && a == "gripper_l_base_link") ||
+          (a == "arm_r_link2" && b == "arm_r_link3") || (b == "arm_r_link2" && a == "arm_r_link3") ||
+          (a == "arm_r_link3" && b == "arm_r_link4") || (b == "arm_r_link3" && a == "arm_r_link4") ||
+          (a == "arm_r_link4" && b == "arm_r_link5") || (b == "arm_r_link4" && a == "arm_r_link5") ||
+          (a == "arm_r_link5" && b == "arm_r_link6") || (b == "arm_r_link5" && a == "arm_r_link6") ||
+          (a == "arm_r_link6" && b == "arm_r_link7") || (b == "arm_r_link6" && a == "arm_r_link7") ||
+          (a == "arm_r_link7" && b == "arm_r_end_link") ||
+          (b == "arm_r_link7" && a == "arm_r_end_link") ||
+          (a == "arm_r_link6" && b == "arm_r_end_link") ||
+          (b == "arm_r_link6" && a == "arm_r_end_link") ||
+          (a == "arm_r_end_link" && b == "gripper_r_base_link") ||
+          (b == "arm_r_end_link" && a == "gripper_r_base_link") ||
+          (a.find("arm_l_link") == 0 && b.find("gripper_l") == 0) ||
+          (b.find("arm_l_link") == 0 && a.find("gripper_l") == 0) ||
+          (a.find("arm_r_link") == 0 && b.find("gripper_r") == 0) ||
+          (b.find("arm_r_link") == 0 && a.find("gripper_r") == 0);
+      if (adjacent) continue;
+      const double distance = (spheres[i].center - spheres[j].center).norm();
+      if (distance < spheres[i].radius + spheres[j].radius + 0.002) {
+        addCollision(a, b + " (self)", 0.5 * (spheres[i].center + spheres[j].center));
+      }
+    }
+  }
+  if (torsoLeftForearmSeparation(*plant_, q) < 0.002) {
+    const Eigen::Vector3d torso = plant_->framePose(q, "body_link5").translation();
+    const Eigen::Vector3d forearm = plant_->framePose(q, "arm_l_link5").translation();
+    addCollision("body_link5", "arm_l_link5 (self)", 0.5 * (torso + forearm));
   }
   // Fingers must pass around the bun (otherwise they would push it away). Skipped while the gripper
   // is closing (contact is expected then).

@@ -1,4 +1,4 @@
-// Pinocchio-based kinematic/dynamic model of the G2 (left arm + torso + head).
+// Pinocchio-based kinematic/dynamic model of the G2 (torso, head, and both arms).
 //
 // Pinocchio is hidden behind a pimpl so that the rest of the code only sees Eigen types.
 // A RobotModel instance is NOT thread-safe (it owns a mutable pinocchio::Data); create one
@@ -21,7 +21,7 @@ struct RobotModelOptions {
   // When the URDF has no `tcp_frame` link, a fixed link is added at `tcp_offset` from this frame.
   std::string tcp_parent_frame = "gripper_l_base_link";
   Pose tcp_offset = Pose::Identity();
-  // Joints that stay movable. Empty = waist (5) + head (3) + left arm (7).
+  // Joints that stay movable. Empty = waist (5) + head (3) + both arms (14).
   std::vector<std::string> keep_joints;
   // Positions of the locked joints (default 0).
   std::map<std::string, double> lock_values;

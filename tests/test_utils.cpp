@@ -2,6 +2,8 @@
 
 #include "g2/core/logging.hpp"
 
+#include <algorithm>
+
 #ifndef G2_SOURCE_DIR
 #error "G2_SOURCE_DIR must be defined"
 #endif
@@ -21,7 +23,14 @@ RobotModelOptions modelOptions(const AppConfig& config) {
   o.tcp_frame = config.robot.tcp_frame;
   o.tcp_parent_frame = config.robot.tcp_parent_frame;
   o.tcp_offset = config.robot.tcp_offset;
-  o.keep_joints = config.robot.model_joints;
+  o.keep_joints =
+      config.robot.model_joints.empty() ? RobotModel::defaultKeepJoints() : config.robot.model_joints;
+  for (const auto& name : RobotModel::defaultKeepJoints()) {
+    if (std::find(o.keep_joints.begin(), o.keep_joints.end(), name) == o.keep_joints.end()) {
+      o.keep_joints.push_back(name);
+    }
+  }
+  o.lock_values = config.scene.initial_joints;
   return o;
 }
 

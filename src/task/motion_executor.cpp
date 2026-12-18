@@ -33,6 +33,12 @@ MotionExecutor::MotionExecutor(RobotInterface& robot, const RobotModel& model, c
 bool MotionExecutor::refreshState() {
   RobotState s;
   if (!robot_.readState(s) || !s.hasLeftArm()) return false;
+  for (const auto& name : model_.jointNames()) {
+    const auto it = s.joints.find(name);
+    if (it == s.joints.end() || !std::isfinite(it->second.position) || !std::isfinite(it->second.velocity)) {
+      return false;
+    }
+  }
   state_ = std::move(s);
   return true;
 }
@@ -45,7 +51,7 @@ Eigen::VectorXd MotionExecutor::modelConfiguration() const {
 
 bool MotionExecutor::initialize(std::string* error) {
   if (!refreshState()) {
-    if (error) *error = "joint states of the left arm are not available";
+    if (error) *error = "required model joint states are not available";
     return false;
   }
   safety_.setLimits(makeLimits(model_, config_));

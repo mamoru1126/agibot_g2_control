@@ -5,6 +5,7 @@
 #include <Eigen/Eigenvalues>
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <random>
 
 using namespace g2;
@@ -54,11 +55,37 @@ TEST_F(RobotModelTest, ForwardKinematicsMatchesReferenceWithWaistAndHead) {
               0.0, 1e-5);
 }
 
-TEST_F(RobotModelTest, KeepsWaistHeadAndLeftArm) {
-  EXPECT_EQ(model->nq(), 15);
-  EXPECT_EQ(model->nv(), 15);
+TEST_F(RobotModelTest, InitialArmsPointForwardWithoutCrossing) {
+  RobotModelOptions options = test::modelOptions(cfg);
+  options.lock_values = cfg.scene.initial_joints;
+  RobotModel home_model(options);
+  const Eigen::VectorXd q = test::initialConfiguration(home_model, cfg);
+  for (const auto& side : {"l", "r"}) {
+    SCOPED_TRACE(side);
+    const std::string prefix = std::string("arm_") + side;
+    const Pose upper_arm = home_model.framePose(q, prefix + "_link3");
+    const Pose forearm = home_model.framePose(q, prefix + "_link5");
+    const Eigen::Vector3d elbow = home_model.framePose(q, prefix + "_link4").translation();
+    const Eigen::Vector3d wrist = home_model.framePose(q, prefix + "_link6").translation();
+    const Pose gripper = home_model.framePose(q, std::string("gripper_") + side + "_base_link");
+    const double lateral_sign = std::string(side) == "l" ? 1.0 : -1.0;
+    EXPECT_LT(std::abs(upper_arm.linear().col(2).dot(forearm.linear().col(2))), 0.01);
+    EXPECT_GT((wrist - elbow).normalized().dot(Eigen::Vector3d::UnitX()), 0.99);
+    EXPECT_GT(gripper.linear().col(2).dot(Eigen::Vector3d::UnitX()), 0.99);
+    EXPECT_GT(lateral_sign * elbow.y(), 0.28);
+    EXPECT_GT(lateral_sign * gripper.translation().y(), 0.28);
+  }
+}
+
+TEST_F(RobotModelTest, KeepsWaistHeadAndBothArms) {
+  EXPECT_EQ(model->nq(), 22);
+  EXPECT_EQ(model->nv(), 22);
   for (const auto& n : leftArmJointNames()) EXPECT_GE(model->jointIndex(n), 0) << n;
-  EXPECT_EQ(model->jointIndex("idx61_arm_r_joint1"), -1);
+  for (const auto& n : rightArmJointNames()) EXPECT_GE(model->jointIndex(n), 0) << n;
+  Eigen::VectorXd q = test::initialConfiguration(*model, cfg);
+  for (const auto& name : rightArmJointNames()) {
+    EXPECT_DOUBLE_EQ(q[model->jointIndex(name)], cfg.scene.initial_joints.at(name));
+  }
   const Vector7 lo = model->armLowerLimits();
   const Vector7 hi = model->armUpperLimits();
   // GDK 4.2.5 reference limits of the left arm

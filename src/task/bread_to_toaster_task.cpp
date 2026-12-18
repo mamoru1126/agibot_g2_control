@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <random>
 #include <sstream>
+#include <utility>
 
 namespace g2 {
 namespace {
@@ -68,7 +70,14 @@ BreadToToasterTask::BreadToToasterTask(RobotInterface& robot, const AppConfig& c
   mo.tcp_frame = config.robot.tcp_frame;
   mo.tcp_parent_frame = config.robot.tcp_parent_frame;
   mo.tcp_offset = config.robot.tcp_offset;
-  mo.keep_joints = config.robot.model_joints;
+  mo.keep_joints =
+      config.robot.model_joints.empty() ? RobotModel::defaultKeepJoints() : config.robot.model_joints;
+  for (const auto& name : RobotModel::defaultKeepJoints()) {
+    if (std::find(mo.keep_joints.begin(), mo.keep_joints.end(), name) == mo.keep_joints.end()) {
+      mo.keep_joints.push_back(name);
+    }
+  }
+  mo.lock_values = config.scene.initial_joints;
   model_ = std::make_unique<RobotModel>(mo);
   IkOptions io;
   io.limit_margin = config.robot.joint_limit_margin;
@@ -91,6 +100,11 @@ bool BreadToToasterTask::setup(std::string* error) {
     model_->restrictArmLimits(limits->first, limits->second);
   }
   if (!executor_->initialize(error)) return false;
+  if (const auto collision =
+          checker_->checkSelfCollision(executor_->modelConfiguration(), executor_->armPosition())) {
+    *error = "初期姿勢が自己干渉: " + *collision;
+    return false;
+  }
   if (!robot_.setControlMode(ControlMode::kJointImpedance)) {
     *error = "関節インピーダンスモード (3) に切り替えられません";
     return false;
@@ -112,17 +126,31 @@ bool BreadToToasterTask::setup(std::string* error) {
     }
   }
   G2_INFO("グリッパーを開きます");
-  const ExecResult r = moveGripper(mapping_.maxOpening());
-  if (!r.ok) {
-    *error = r.error;
+  if (!robot_.commandGripper(mapping_.openingToPosition(mapping_.maxOpening()),
+                             config_.gripper.velocity)) {
+    *error = "グリッパー指令に失敗しました";
     return false;
   }
+  const ExecResult gripper_settle = executor_->hold(config_.gripper.move_time, true);
+  if (!gripper_settle.ok) {
+    *error = gripper_settle.error;
+    return false;
+  }
+  // Capture the stationary torque baseline after the arm and gripper are settled.
+  // This is a bias calibration, not a relaxation of the contact-torque safety limit.
+  const ExecResult settled = executor_->hold(0.5, true);
+  if (!settled.ok) {
+    *error = settled.error;
+    return false;
+  }
+  executor_->torqueEstimator().captureBias();
   return true;
 }
 
 std::optional<Vector7> BreadToToasterTask::solveIk(const Pose& target, const Vector7& reference,
                                                    std::string* error) const {
-  const IkResult r = ik_->solve(target, executor_->modelConfiguration(), reference);
+  const Eigen::VectorXd q_full = executor_->modelConfiguration();
+  const IkResult r = ik_->solve(target, q_full, reference);
   if (!r.success) {
     if (error) {
       std::ostringstream os;
@@ -132,7 +160,31 @@ std::optional<Vector7> BreadToToasterTask::solveIk(const Pose& target, const Vec
     }
     return std::nullopt;
   }
-  return r.q;
+  const auto collision = checker_->checkSelfCollision(q_full, r.q);
+  if (!collision) return r.q;
+
+  std::mt19937 rng(12345);
+  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  const Vector7 lower = ik_->lowerBound();
+  const Vector7 upper = ik_->upperBound();
+  std::optional<Vector7> best;
+  double best_distance = std::numeric_limits<double>::infinity();
+  for (int attempt = 0; attempt < 80; ++attempt) {
+    Vector7 seed;
+    for (int i = 0; i < kArmDof; ++i) seed[i] = lower[i] + unit(rng) * (upper[i] - lower[i]);
+    const IkResult candidate = ik_->solveFrom(target, q_full, seed, ik_->options().max_iterations);
+    if (!candidate.success || checker_->checkSelfCollision(q_full, candidate.q)) continue;
+    const double distance = (candidate.q - reference).norm();
+    if (distance < best_distance) {
+      best = candidate.q;
+      best_distance = distance;
+    }
+  }
+  if (best) return best;
+  if (error) {
+    *error = "自己干渉しない IK 解が見つかりません (探索候補 80): " + *collision;
+  }
+  return std::nullopt;
 }
 
 std::optional<SampledTrajectory> BreadToToasterTask::planLinear(const Vector7& start, const Pose& goal,
@@ -156,6 +208,9 @@ ExecResult BreadToToasterTask::moveJoint(const Vector7& goal_in, const MotionOpt
   const double dt = executor_->servoPeriod();
   const Vector7 start = executor_->lastCommand();
   const Vector7 goal = ik_->clampToLimits(goal_in);
+  if (const auto collision = checker_->checkSelfCollision(q_full, goal)) {
+    return ExecResult::failure("目標姿勢が自己干渉: " + *collision);
+  }
   const auto tcpOf = [&](const Vector7& q) {
     Eigen::VectorXd qf = q_full;
     model_->setArm(qf, q);
@@ -448,13 +503,18 @@ TaskResult BreadToToasterTask::run() {
       Vector7 ref = executor_->armPosition();
       std::optional<Vector7> first;
       bool ok = true;
-      for (const Pose* p : {&candidate->via, &candidate->pregrasp, &candidate->grasp, &candidate->lift,
-                            &place->preplace, &place->place, &place->lowered, &place->retreat,
-                            &place->retreat_up}) {
+      const std::pair<const char*, const Pose*> key_poses[] = {
+          {"把持経由姿勢", &candidate->via}, {"把持前姿勢", &candidate->pregrasp},
+          {"把持姿勢", &candidate->grasp}, {"持ち上げ姿勢", &candidate->lift},
+          {"トースター前姿勢", &place->preplace}, {"挿入姿勢", &place->place},
+          {"載置姿勢", &place->lowered}, {"退避姿勢", &place->retreat},
+          {"退避後姿勢", &place->retreat_up}};
+      for (const auto& [name, p] : key_poses) {
         const auto q = solveIk(*p, ref, &err);
         if (!q) {
           ok = false;
-          reason = err;
+          reason = std::string(name) + ": " + err;
+          G2_DEBUG("把持方向 " << yaw << " rad: " << reason);
           break;
         }
         if (!first) first = q;

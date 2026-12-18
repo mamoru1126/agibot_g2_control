@@ -1,5 +1,7 @@
 #include "g2/robot/scene.hpp"
 
+#include "g2/core/robot_model.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -135,6 +137,34 @@ std::vector<OrientedBox> omnipickerCollisionBoxes() {
       boxFromBounds({-0.054, -0.125, -0.141}, {0.024, -0.029, -0.052}),  // wrist camera
       boxFromBounds({-0.047, -0.047, -0.145}, {0.047, 0.047, -0.125}),  // flange / camera bracket
   };
+}
+
+double torsoLeftForearmSeparation(const RobotModel& model, const Eigen::VectorXd& q) {
+  // Bounds enclose the pinned model's visual and collision shapes. Keep the larger visual
+  // envelope until a narrow-phase check covering both representations is available.
+  OrientedBox torso = boxFromBounds({-0.201, -0.166, -0.016}, {0.148, 0.166, 0.567});
+  OrientedBox forearm = boxFromBounds({-0.056, -0.081, 0.102}, {0.054, 0.081, 0.342});
+  torso.pose = model.framePose(q, "body_link5") * torso.pose;
+  forearm.pose = model.framePose(q, "arm_l_link5") * forearm.pose;
+
+  const Eigen::Vector3d delta = forearm.pose.translation() - torso.pose.translation();
+  double separation = -std::numeric_limits<double>::infinity();
+  const auto test_axis = [&](const Eigen::Vector3d& axis) {
+    const double length = axis.norm();
+    if (length < 1e-12) return;
+    const Eigen::Vector3d n = axis / length;
+    const double a = (torso.pose.linear().transpose() * n).cwiseAbs().dot(torso.half);
+    const double b = (forearm.pose.linear().transpose() * n).cwiseAbs().dot(forearm.half);
+    separation = std::max(separation, std::abs(n.dot(delta)) - a - b);
+  };
+  for (int i = 0; i < 3; ++i) {
+    test_axis(torso.pose.linear().col(i));
+    test_axis(forearm.pose.linear().col(i));
+    for (int j = 0; j < 3; ++j) {
+      test_axis(torso.pose.linear().col(i).cross(forearm.pose.linear().col(j)));
+    }
+  }
+  return separation;
 }
 
 Scene::Scene(const AppConfig& config) : table_height_(config.scene.table_height) {

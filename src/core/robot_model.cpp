@@ -60,6 +60,7 @@ std::vector<std::string> RobotModel::defaultKeepJoints() {
                                    "idx04_body_joint4", "idx05_body_joint5", "idx11_head_joint1",
                                    "idx12_head_joint2", "idx13_head_joint3"};
   for (const auto& n : leftArmJointNames()) keep.push_back(n);
+  for (const auto& n : rightArmJointNames()) keep.push_back(n);
   return keep;
 }
 
