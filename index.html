@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G2 の左腕で、パンをトースターへ | agibot_g2_control</title>
+<meta name="description" content="AgiBot G2 の左腕でパンをつかみトースターに入れる C++ プログラムの仕組み。モック・Isaac Sim・実機 (GDK 4.2.5) のインターフェースの対応。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #f5f6f3;
+  --panel: #fbfbfa;
+  --ink: #1f2b33;
+  --ink-soft: #4d5b64;
+  --rule: #c9d0cb;
+  --grid: #e1e6e2;
+  --sim: #3341a6;
+  --sim-tint: #e6e9f8;
+  --real: #865500;
+  --real-mark: #d39614;
+  --real-tint: #fbefd3;
+  --mock: #66737c;
+  --bun: #c27f35;
+  --toaster: #2e363c;
+  --sans: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --measure: 42rem;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); -webkit-text-size-adjust: 100%; }
+body { margin: 0; font-family: var(--sans); font-size: 1rem; line-height: 1.85; }
+a { color: inherit; text-decoration-color: var(--rule); text-decoration-thickness: 1px; text-underline-offset: .22em; }
+a:hover { text-decoration-color: currentColor; }
+a:focus-visible { outline: 2px solid var(--sim); outline-offset: 2px; border-radius: 2px; }
+code { font-family: var(--mono); font-size: .9em; overflow-wrap: anywhere; }
+h1, h2, h3 { font-feature-settings: "palt"; line-height: 1.35; text-wrap: balance; }
+p, li, dd, figcaption { text-wrap: pretty; }
+
+.layout { max-width: 82rem; margin: 0 auto; padding: 0 2rem; display: grid; grid-template-columns: 13rem minmax(0, 1fr); column-gap: 3.5rem; }
+.toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: 3rem 0 2rem; font-size: .88rem; line-height: 1.55; }
+.toc .home { display: block; font-weight: 700; text-decoration: none; margin-bottom: 1.1rem; }
+.toc ul { list-style: none; margin: 0; padding: 0; }
+.toc li a { text-wrap: balance; display: block; padding: .32rem 0 .32rem .85rem; border-left: 2px solid var(--rule); color: var(--ink-soft); text-decoration: none; }
+.toc li a:hover { color: var(--ink); border-left-color: var(--ink); }
+.toc .repo { margin-top: 1.4rem; color: var(--ink-soft); font-size: .82rem; }
+
+main { padding: 3rem 0 6rem; min-width: 0; }
+main p, main ul, main ol:not(.stages), main dl { max-width: var(--measure); }
+
+.hero h1 { font-size: clamp(2.2rem, 5vw, 3.5rem); font-weight: 700; letter-spacing: .01em; line-height: 1.22; margin: 0 0 1.3rem; }
+.lede { font-size: 1.14rem; line-height: 1.95; margin: 0 0 1.8rem; }
+.facts { display: grid; grid-template-columns: 8.5rem 1fr; margin: 0 0 1rem; border-bottom: 1px solid var(--rule); }
+.facts dt, .facts dd { margin: 0; padding: .55rem 0; border-top: 1px solid var(--rule); }
+.facts dt { color: var(--ink-soft); font-size: .92rem; }
+.asof { color: var(--ink-soft); font-size: .85rem; margin: 0; }
+
+section { margin-top: 4rem; padding-top: 3rem; border-top: 1px solid var(--ink); }
+h2 { font-size: 1.7rem; margin: 0 0 1.1rem; }
+h3 { font-size: 1.12rem; margin: 2.4rem 0 .5rem; }
+.note { color: var(--ink-soft); font-size: .92rem; }
+
+figure { margin: 2.2rem 0; }
+figcaption { color: var(--ink-soft); font-size: .88rem; line-height: 1.7; margin-top: .7rem; max-width: var(--measure); }
+.wide { max-width: 62rem; }
+.hero-figure { max-width: 46rem; }
+.small { max-width: 34rem; }
+.scroll > svg.plan { min-width: 600px; }
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.scroll > svg { min-width: 760px; }
+svg { display: block; width: 100%; height: auto; font-family: var(--sans); }
+
+/* diagram vocabulary */
+.t { font-size: 14px; fill: var(--ink); }
+.tb { font-size: 15px; font-weight: 700; fill: var(--ink); }
+.ts { font-size: 12.5px; fill: var(--ink-soft); }
+.tm { font-family: var(--mono); font-size: 12.5px; fill: var(--ink); }
+.tmb { font-family: var(--mono); font-size: 14px; font-weight: 500; fill: var(--ink); }
+.on-ink { fill: var(--paper); }
+.box { fill: var(--panel); stroke: var(--ink); stroke-width: 1.4; }
+.sub { fill: none; stroke: var(--ink-soft); stroke-width: 1; stroke-dasharray: 4 3; }
+.bar { fill: var(--ink); }
+.proc { fill: none; stroke: var(--ink-soft); stroke-width: 1.2; stroke-dasharray: 6 5; }
+.box-mock { fill: var(--panel); stroke: var(--mock); stroke-width: 2; }
+.box-sim { fill: var(--panel); stroke: var(--sim); stroke-width: 2; }
+.box-real { fill: var(--panel); stroke: var(--real-mark); stroke-width: 2; }
+.ctrl-sim { fill: var(--sim-tint); stroke: var(--sim); stroke-width: 2; }
+.ctrl-real { fill: var(--real-tint); stroke: var(--real-mark); stroke-width: 2; }
+.c-sim { fill: var(--sim); }
+.c-real { fill: var(--real); }
+.c-mock { fill: var(--mock); }
+.ln { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+.ln-sim { fill: none; stroke: var(--sim); stroke-width: 1.8; }
+.ln-real { fill: none; stroke: var(--real-mark); stroke-width: 1.8; }
+.boundary { stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 3 4; }
+.mk { fill: var(--ink); }
+.mk-sim { fill: var(--sim); }
+.mk-real { fill: var(--real-mark); }
+.gridline { fill: none; stroke: var(--grid); stroke-width: 1; }
+.table-top { fill: #e7ebe7; stroke: var(--rule); stroke-width: 1.2; }
+.chassis { fill: #e2e6e3; stroke: var(--ink-soft); stroke-width: 1.2; }
+.body { fill: var(--panel); stroke: var(--ink); stroke-width: 1.4; }
+.arm { fill: none; stroke: var(--ink); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.arm-held { fill: none; stroke: #9aa5ac; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.finger { fill: none; stroke: var(--ink); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.toaster { fill: var(--toaster); }
+.door { fill: #8b959b; stroke: var(--toaster); stroke-width: 1.2; }
+.bun { fill: var(--bun); }
+.bun-ghost { fill: none; stroke: #e8b77d; stroke-width: 1.6; stroke-dasharray: 3 3; }
+.travel { fill: none; stroke: var(--bun); stroke-width: 2.2; stroke-dasharray: 6 4; }
+.mk-bun { fill: var(--bun); }
+.dim { fill: none; stroke: var(--ink-soft); stroke-width: 1; }
+.ext { fill: none; stroke: var(--ink-soft); stroke-width: .8; stroke-dasharray: 2 3; }
+.shape { fill: var(--panel); stroke: var(--ink); stroke-width: 1.6; }
+.pad { fill: none; stroke: var(--ink-soft); stroke-width: 1.4; stroke-dasharray: 5 4; }
+
+/* stages */
+ol.stages { list-style: none; padding: 0; margin: 1.6rem 0 0; counter-reset: stage; max-width: 52rem; }
+ol.stages > li { counter-increment: stage; display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); column-gap: 1rem; padding: 1rem 0; border-top: 1px solid var(--rule); }
+ol.stages > li::before { content: counter(stage); font-size: 1.3rem; font-weight: 700; line-height: 1.4; font-variant-numeric: tabular-nums; }
+ol.stages h3 { margin: 0; font-size: 1.04rem; }
+ol.stages p { margin: .25rem 0 0; }
+ol.stages .calls { color: var(--ink-soft); font-size: .86rem; }
+
+/* the sim / contract / real ledger */
+.ledger { width: 100%; border-collapse: collapse; font-size: .9rem; line-height: 1.7; margin-top: 1rem; }
+.ledger th, .ledger td { text-align: left; vertical-align: top; padding: .8rem .9rem; border-top: 1px solid var(--rule); }
+.ledger thead th { border-top: none; padding-top: .3rem; padding-bottom: .6rem; font-size: .95rem; }
+.ledger thead .h-sim { color: var(--sim); border-bottom: 3px solid var(--sim); }
+.ledger thead .h-real { color: var(--real); border-bottom: 3px solid var(--real-mark); }
+.ledger thead .h-con { border-bottom: 3px solid var(--ink); }
+.ledger td.sim { background: var(--sim-tint); width: 34%; }
+.ledger td.real { background: var(--real-tint); width: 34%; }
+.ledger td.con { background: var(--panel); }
+.ledger td.con strong { display: block; font-size: .98rem; }
+.ledger td.con code { color: var(--ink-soft); }
+
+.plain { width: 100%; max-width: 54rem; border-collapse: collapse; font-size: .9rem; line-height: 1.7; margin-top: .8rem; }
+.plain th, .plain td { text-align: left; vertical-align: top; padding: .6rem .8rem .6rem 0; border-top: 1px solid var(--rule); }
+.plain thead th { border-top: none; color: var(--ink-soft); font-weight: 500; font-size: .85rem; white-space: nowrap; }
+.plain td:first-child { white-space: nowrap; }
+
+.formula { font-size: 1.25rem; margin: 1.4rem 0 .4rem; font-family: var(--mono); }
+.formula sub { font-size: .7em; }
+.symbols { font-size: .9rem; color: var(--ink-soft); }
+.symbols dt { float: left; clear: left; width: 3.2rem; font-family: var(--mono); color: var(--ink); }
+.symbols dd { margin: 0 0 .35rem 3.2rem; }
+
+.checks { padding-left: 1.2rem; }
+.checks li { margin: .5rem 0; padding-left: .2rem; }
+.checks li strong { font-weight: 700; }
+
+footer { margin-top: 5rem; padding-top: 1.4rem; border-top: 1px solid var(--rule); color: var(--ink-soft); font-size: .85rem; }
+
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: minmax(0, 1fr); padding: 0 1.15rem; }
+  .toc { position: static; max-height: none; padding: 1.6rem 0 0; }
+  .toc ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); column-gap: 1rem; }
+  main { padding-top: 1.6rem; }
+}
+@media (max-width: 760px) {
+  .facts { grid-template-columns: 6.5rem 1fr; }
+  .ledger thead { display: none; }
+  .ledger, .ledger tbody { display: block; }
+  .ledger tr { display: flex; flex-direction: column; border-top: 1px solid var(--ink); padding: .4rem 0 .8rem; }
+  .ledger td { display: block; width: auto !important; border-top: none; padding: .45rem .7rem; }
+  .ledger td.con { order: -1; background: none; padding-left: 0; }
+  .ledger td.sim::before, .ledger td.real::before { content: attr(data-label); display: block; font-size: .78rem; font-weight: 700; }
+  .ledger td.sim::before { color: var(--sim); }
+  .ledger td.real::before { color: var(--real); }
+  .defs { grid-template-columns: minmax(0, 1fr); }
+  .defs dd { border-top: none; padding-top: 0; }
+  .plain thead { display: none; }
+  .plain, .plain tbody, .plain tr, .plain td { display: block; }
+  .plain tr { border-top: 1px solid var(--rule); padding: .55rem 0; }
+  .plain td { border-top: none; padding: .1rem 0; white-space: normal; }
+  .plain td:first-child { font-weight: 700; white-space: normal; }
+  .plain td[data-label]::before { content: attr(data-label) ": "; color: var(--ink-soft); font-size: .82rem; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav class="toc" aria-label="目次">
+  <a class="home" href="#top">G2 の左腕でパンをトースターへ</a>
+  <ul>
+    <li><a href="#architecture">構成</a></li>
+    <li><a href="#flow">タスクの流れ</a></li>
+    <li><a href="#interface">Isaac Sim と実機の対応</a></li>
+    <li><a href="#to-real">実機に移すとき</a></li>
+    <li><a href="#collision">干渉の防ぎ方</a></li>
+    <li><a href="#physx">Isaac Sim での自己衝突</a></li>
+    <li><a href="#status">検証状況</a></li>
+    <li><a href="#docs">資料</a></li>
+  </ul>
+  <p class="repo"><a href="https://github.com/mamoru1126/agibot_g2_control">mamoru1126/agibot_g2_control</a></p>
+</nav>
+
+<main id="top">
+
+<header class="hero">
+  <h1>G2 の左腕で、<br>パンをトースターへ</h1>
+  <p class="lede">AgiBot G2 の左腕が、テーブルの丸パンを頭と手先のカメラで見つけ、横からつかみ、扉を開けたトースターの網に載せて、最初の姿勢に戻ります。同じ C++ のタスクを、モック・Isaac Sim・実機の 3 つの環境で動かすための仕組みをまとめました。</p>
+  <dl class="facts">
+    <dt>ロボット</dt><dd>AgiBot G2 (腕は crs、グリッパーは OmniPicker)</dd>
+    <dt>動かす部分</dt><dd>左腕の 7 軸と左グリッパーだけ</dd>
+    <dt>言語</dt><dd>C++17。Isaac Sim のシーン起動だけ Python</dd>
+    <dt>SDK</dt><dd>GDK 4.2.5 (C++ API)</dd>
+    <dt>シミュレータ</dt><dd>Isaac Sim 6.2。Ubuntu 26.04 の上で Docker を使って動かす</dd>
+    <dt>トルク指令</dt><dd>送らない。GDK にトルク指令がないので、シミュレータも同じ約束に合わせる</dd>
+  </dl>
+  <p class="asof">2026-12-21 時点の内容です。</p>
+
+  <figure class="hero-figure">
+    <div class="scroll">
+    <svg class="plan" viewBox="0 0 680 520" role="img" aria-labelledby="plan-title">
+      <title id="plan-title">シーンを上から見た図。ロボットの前にテーブルがあり、左前にパン、正面 0.84 m にトースターがある。左腕がパンをつかみ、トースターの開口部へ運ぶ。</title>
+      <defs>
+        <pattern id="pv-grid" width="40" height="40" patternUnits="userSpaceOnUse" x="0" y="10">
+          <path class="gridline" d="M40 0H0V40"/>
+        </pattern>
+        <marker id="pv-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-bun" d="M0,0L10,5L0,10z"/></marker>
+        <marker id="pv-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="mk" d="M0,1L10,5L0,9z"/></marker>
+      </defs>
+      <rect x="20" y="10" width="640" height="480" fill="url(#pv-grid)"/>
+      <rect class="table-top" x="320" y="50" width="280" height="400"/>
+      <text class="ts" x="588" y="72" text-anchor="end">テーブル (高さ 0.80 m)</text>
+
+      <rect class="chassis" x="48" y="190" width="200" height="200" rx="22"/>
+      <ellipse class="body" cx="160" cy="290" rx="46" ry="86"/>
+      <circle class="body" cx="166" cy="290" r="24"/>
+      <text class="ts" x="62" y="380">G2</text>
+
+      <polyline class="arm-held" points="160,374 250,420 318,404"/>
+      <text class="ts" x="196" y="446">右腕 (動かさない)</text>
+      <polyline class="arm" points="160,206 262,150 350,170"/>
+      <text class="ts" x="196" y="140">左腕</text>
+
+      <rect class="door" x="382" y="222" width="48" height="104"/>
+      <rect class="toaster" x="430" y="222" width="132" height="136" rx="6"/>
+      <text class="t on-ink" x="496" y="296" text-anchor="middle">トースター</text>
+      <text class="ts" x="374" y="306" text-anchor="end">扉 (開ける)</text>
+
+      <circle class="bun-ghost" cx="480" cy="262" r="14"/>
+      <path class="travel" d="M394,182 C432,204 392,240 402,262 L456,262" marker-end="url(#pv-arrow)"/>
+      <circle class="bun" cx="380" cy="170" r="14"/>
+      <polyline class="finger" points="394,152 358,152 358,188 394,188"/>
+      <text class="t" x="380" y="118" text-anchor="middle">パン ⌀68 mm</text>
+      <text class="ts" x="380" y="136" text-anchor="middle">(0.55, 0.30) m</text>
+
+      <line class="ext" x1="160" y1="392" x2="160" y2="486"/>
+      <line class="ext" x1="496" y1="360" x2="496" y2="486"/>
+      <line class="dim" x1="162" y1="478" x2="494" y2="478" marker-start="url(#pv-dim)" marker-end="url(#pv-dim)"/>
+      <text class="t" x="328" y="470" text-anchor="middle">0.84 m (トースターの底面中心)</text>
+
+      <line class="dim" x1="34" y1="470" x2="78" y2="470" marker-end="url(#pv-dim)"/>
+      <line class="dim" x1="34" y1="470" x2="34" y2="426" marker-end="url(#pv-dim)"/>
+      <text class="ts" x="84" y="474">x (前)</text>
+      <text class="ts" x="40" y="420">y (左)</text>
+    </svg>
+    </div>
+    <figcaption>上から見たシーン (ロボットの <code>base_link</code> 座標、方眼は 10 cm)。左腕がパンを横からつかみ、持ち上げてトースターの開口部へ水平に差し込みます。破線はパンの通り道です。トースターは Panasonic NT-D700-K で、庫内の高さは 95 mm しかありません。</figcaption>
+  </figure>
+</header>
+
+<section id="architecture" aria-labelledby="h-architecture">
+  <h2 id="h-architecture">構成</h2>
+  <p>タスクのコードはロボットに直接触れず、<code>RobotInterface</code> だけを通します。<code>RobotInterface</code> には GDK 4.2.5 で実際にできることだけを入れました。状態の取得、制御モード、関節の剛性、ペイロード、左腕の関節サーボ、グリッパーの位置、RGB-D 画像、カメラの取り付け姿勢、時計です。トルクを指令する関数はありません。</p>
+  <p>3 つの環境の違いは <code>RobotInterface</code> の実装だけです。実機ではロボットの中のコントローラが受け持つ仕事を、モックと Isaac Sim では <code>SimulatedG2Controller</code> がアプリの中で代わりに受け持ちます。</p>
+
+  <figure class="wide">
+    <div class="scroll">
+    <svg viewBox="0 0 1000 624" role="img" aria-labelledby="arch-title">
+      <title id="arch-title">構成図。タスクが RobotInterface を通して、MockRobot、IsaacSimRobot、GdkRobot のいずれかを使う。IsaacSimRobot は ROS 2 で Isaac Sim と、GdkRobot は GDK 4.2.5 で G2 本体とやりとりする。</title>
+      <defs>
+        <marker id="ar-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0L10,5L0,10z"/></marker>
+        <marker id="ar-sim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-sim" d="M0,0L10,5L0,10z"/></marker>
+        <marker id="ar-real" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-real" d="M0,0L10,5L0,10z"/></marker>
+      </defs>
+      <rect class="proc" x="16" y="16" width="968" height="424" rx="14"/>
+      <text class="ts" x="32" y="40">C++ アプリ (1 つのプロセス)</text>
+
+      <rect class="box" x="48" y="56" width="904" height="136" rx="8"/>
+      <text class="tmb" x="68" y="86">BreadToToasterTask</text>
+      <text class="t" x="68" y="110">13 段階のタスク。ロボットには RobotInterface を通してだけ触れる</text>
+      <rect class="sub" x="68" y="128" width="164" height="48" rx="4"/>
+      <text class="tm" x="80" y="148">BunDetector</text><text class="ts" x="80" y="167">パンの検出</text>
+      <rect class="sub" x="244" y="128" width="164" height="48" rx="4"/>
+      <text class="tm" x="256" y="148">GraspPlanner</text><text class="ts" x="256" y="167">把持と差し込みの姿勢</text>
+      <rect class="sub" x="420" y="128" width="164" height="48" rx="4"/>
+      <text class="tm" x="432" y="148">IkSolver</text><text class="ts" x="432" y="167">IK (Pinocchio)</text>
+      <rect class="sub" x="596" y="128" width="164" height="48" rx="4"/>
+      <text class="tm" x="608" y="148">CollisionChecker</text><text class="ts" x="608" y="167">自己干渉と環境干渉</text>
+      <rect class="sub" x="772" y="128" width="164" height="48" rx="4"/>
+      <text class="tm" x="784" y="148">MotionExecutor</text><text class="ts" x="784" y="167">100 Hz のサーボと監視</text>
+
+      <line class="ln" x1="500" y1="192" x2="500" y2="210" marker-end="url(#ar-arrow)"/>
+      <rect class="bar" x="48" y="212" width="904" height="72" rx="8"/>
+      <text class="tmb on-ink" x="68" y="241">RobotInterface</text>
+      <text class="ts on-ink" x="68" y="267">状態 / 制御モード / 関節剛性 / ペイロード / 左腕の関節サーボ / グリッパー / RGB-D 画像 / カメラの姿勢 / 時計。トルク指令はない</text>
+
+      <line class="ln" x1="188" y1="284" x2="188" y2="316" marker-end="url(#ar-arrow)"/>
+      <line class="ln" x1="500" y1="284" x2="500" y2="316" marker-end="url(#ar-arrow)"/>
+      <line class="ln" x1="812" y1="284" x2="812" y2="316" marker-end="url(#ar-arrow)"/>
+
+      <rect class="box-mock" x="48" y="318" width="280" height="110" rx="8"/>
+      <text class="tmb" x="64" y="344">MockRobot</text>
+      <rect class="sub" x="64" y="356" width="248" height="44" rx="4"/>
+      <text class="tm" x="76" y="374">SimulatedG2Controller</text>
+      <text class="ts" x="76" y="392">G2 のコントローラの模擬</text>
+      <text class="ts" x="64" y="420">腕モデル 1 kHz とレイキャスト画像</text>
+
+      <rect class="box-sim" x="360" y="318" width="280" height="110" rx="8"/>
+      <text class="tmb" x="376" y="344">IsaacSimRobot</text>
+      <rect class="sub" x="376" y="356" width="248" height="44" rx="4"/>
+      <text class="tm" x="388" y="374">SimulatedG2Controller</text>
+      <text class="ts" x="388" y="392">G2 のコントローラの模擬</text>
+      <text class="ts c-sim" x="376" y="420">ROS 2 で Isaac Sim とやりとり</text>
+
+      <rect class="box-real" x="672" y="318" width="280" height="110" rx="8"/>
+      <text class="tmb" x="688" y="344">GdkRobot</text>
+      <text class="t" x="688" y="374">GDK の関数を呼ぶ</text>
+      <text class="ts" x="688" y="396">コントローラはロボットの中</text>
+      <text class="ts c-real" x="688" y="420">手先の深度は develop モード</text>
+
+      <text class="ts" x="188" y="492" text-anchor="middle">外とのやりとりはない</text>
+
+      <line class="ln-sim" x1="500" y1="430" x2="500" y2="466" marker-start="url(#ar-sim)" marker-end="url(#ar-sim)"/>
+      <rect class="box-sim" x="360" y="468" width="280" height="50" rx="6"/>
+      <text class="tm" x="376" y="489">ROS 2 (/g2_sim/*, /clock)</text>
+      <text class="ts" x="376" y="508">Fast DDS、UDP のみ</text>
+      <line class="ln-sim" x1="500" y1="518" x2="500" y2="538" marker-start="url(#ar-sim)" marker-end="url(#ar-sim)"/>
+      <rect class="box-sim" x="360" y="540" width="280" height="64" rx="6"/>
+      <text class="tb" x="376" y="564">Isaac Sim 6.2</text>
+      <text class="ts" x="376" y="588">PhysX 1000 Hz、カメラ 10 Hz</text>
+
+      <line class="ln-real" x1="812" y1="430" x2="812" y2="466" marker-start="url(#ar-real)" marker-end="url(#ar-real)"/>
+      <rect class="box-real" x="672" y="468" width="280" height="50" rx="6"/>
+      <text class="tm" x="688" y="489">GDK 4.2.5 (Robot / Camera / TF)</text>
+      <text class="ts" x="688" y="508">C++ API</text>
+      <line class="ln-real" x1="812" y1="518" x2="812" y2="538" marker-start="url(#ar-real)" marker-end="url(#ar-real)"/>
+      <rect class="box-real" x="672" y="540" width="280" height="64" rx="6"/>
+      <text class="tb" x="688" y="564">G2 本体</text>
+      <text class="ts" x="688" y="588">コントローラ、モーター、カメラ</text>
+    </svg>
+    </div>
+    <figcaption>破線の枠が 1 つのプロセスです。モックは外とやりとりせず、Isaac Sim とは ROS 2 で、実機とは GDK でやりとりします。色は、藍が Isaac Sim、黄土が実機を表します (このページの図と表で共通)。</figcaption>
+  </figure>
+
+  <h3>タスクの中の部品</h3>
+  <dl class="facts defs">
+    <dt><code>BunDetector</code></dt><dd>色 (HSV) でパンの領域を取り、周りの深度からテーブル面を RANSAC で求め、パンの点にドーム形をあてはめて中心・直径・高さを出す</dd>
+    <dt><code>GraspPlanner</code></dt><dd>横からつかみ、手を水平にして差し込む姿勢を作る。庫内が低く、グリッパーと手先カメラを上から入れられないため</dd>
+    <dt><code>IkSolver</code></dt><dd>Pinocchio のモデルで減衰最小二乗法の IK を解く。複数の初期値から解き、関節リミットから遠い解を選ぶ</dd>
+    <dt><code>CollisionChecker</code></dt><dd>腕・グリッパー・持っているパンと、体・トースター・テーブル面との干渉を調べる</dd>
+    <dt><code>MotionExecutor</code></dt><dd>軌道を 100 Hz で送り、毎周期、指令と状態を確かめる</dd>
+  </dl>
+</section>
+
+<section id="flow" aria-labelledby="h-flow">
+  <h2 id="h-flow">タスクの流れ</h2>
+  <p>13 の段階を順に進みます。どの段階で失敗しても、その場で止まって以降の動作はしません。腕を動かす前の「計画」で、帰りまでの全動作が干渉なく計画できることを確かめます。各段階の下に、使う <code>RobotInterface</code> の関数を書きました。</p>
+  <ol class="stages">
+    <li><div><h3>準備</h3><p>制御モードを関節インピーダンス (3) にし、剛性を設定し、グリッパーを開きます。開始時の姿勢を「初期姿勢」として覚え、その姿勢で体と干渉していれば動かずに止まります。</p><p class="calls"><code>connect</code> <code>setControlMode(3)</code> <code>setJointImpedance</code> <code>setPayload(0)</code> <code>commandGripper</code></p></div></li>
+    <li><div><h3>頭カメラで検出</h3><p>パンの中心・直径・高さと、テーブルの高さを求めます (最大 3 回やり直す)。</p><p class="calls"><code>captureRgbd(頭)</code> <code>cameraMount</code> <code>readState</code></p></div></li>
+    <li><div><h3>計画</h3><p>把持の進入方向 5 通りと差し込み位置 6 通りの組ごとに、往路・把持・持ち上げ・差し込み・退避・復路をすべて計画し、干渉のない最初の組を使います。見つからなければ腕を動かさずに止まります。</p><p class="calls">ロボットには何も送らない (計算だけ)</p></div></li>
+    <li><div><h3>把持前姿勢へ</h3><p>関節空間で移動します。干渉を避ける経由点を通ることがあり、通った経路を帰りに逆にたどります。</p><p class="calls"><code>servoLeftArm</code> (100 Hz)</p></div></li>
+    <li><div><h3>手先カメラで補正</h3><p>パンを測り直し、頭カメラとの差が 5 cm 以内なら把持の姿勢を作り直します。手先の深度が取れないときは頭カメラの結果で続けます。</p><p class="calls"><code>captureRgbd(手先)</code></p></div></li>
+    <li><div><h3>接近</h3><p>グリッパーをパンの直径より 12 mm 広く開き、直線で把持の姿勢へ進みます。</p><p class="calls"><code>commandGripper</code> <code>servoLeftArm</code></p></div></li>
+    <li><div><h3>把持</h3><p>直径より 20 mm 狭い幅を指令して閉じ、測った開き幅でつかめたかを判定します。つかめたら 40 g をペイロードに設定します。</p><p class="calls"><code>commandGripper</code> <code>readGripper</code> <code>setPayload(0.04 kg)</code></p></div></li>
+    <li><div><h3>持ち上げ</h3><p>直線で 6 cm 上げます。</p><p class="calls"><code>servoLeftArm</code></p></div></li>
+    <li><div><h3>トースターの前へ</h3><p>開口部の 8 cm 手前まで直線で動かします (無理なら関節空間で)。</p><p class="calls"><code>servoLeftArm</code></p></div></li>
+    <li><div><h3>差し込み</h3><p>手を水平にして差し込み、網の高さまで下ろします。網に触れるので、この区間だけ接触を許します。</p><p class="calls"><code>servoLeftArm</code></p></div></li>
+    <li><div><h3>離す</h3><p>グリッパーを開き、ペイロードを 0 に戻します。</p><p class="calls"><code>commandGripper</code> <code>setPayload(0)</code></p></div></li>
+    <li><div><h3>後退</h3><p>8 cm 引いてから 5 cm 上げます。</p><p class="calls"><code>servoLeftArm</code></p></div></li>
+    <li><div><h3>帰還</h3><p>往路を逆にたどって初期姿勢に戻ります。</p><p class="calls"><code>servoLeftArm</code></p></div></li>
+  </ol>
+</section>
+
+<section id="interface" aria-labelledby="h-interface">
+  <h2 id="h-interface">Isaac Sim と実機のインターフェース</h2>
+  <p>タスクから見た約束 (<code>RobotInterface</code>) は同じです。違うのは、ロボットとの境界がどこにあるかです。</p>
+  <p>実機では、アプリは関節の目標を GDK に渡すだけで、目標の補間・インピーダンス制御・重力補償はロボットの中のコントローラが行います。Isaac Sim にはこのコントローラがありません。そこでアプリ側の <code>IsaacSimRobot</code> が <code>SimulatedG2Controller</code> でその仕事を受け持ち、Isaac Sim には関節ドライブの目標と重力トルクを渡します。</p>
+
+  <figure class="wide">
+    <div class="scroll">
+    <svg viewBox="0 0 1000 500" role="img" aria-labelledby="lane-title">
+      <title id="lane-title">実機と Isaac Sim の制御の流れの比較。実機ではコントローラが境界の向こうのロボット側にあり、Isaac Sim ではコントローラの模擬が境界のこちら側のアプリにある。</title>
+      <defs>
+        <marker id="ln-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0L10,5L0,10z"/></marker>
+        <marker id="ln-sim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-sim" d="M0,0L10,5L0,10z"/></marker>
+        <marker id="ln-real" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-real" d="M0,0L10,5L0,10z"/></marker>
+      </defs>
+      <line class="boundary" x1="462" y1="28" x2="462" y2="486"/>
+      <text class="ts" x="470" y="20">ロボット (シミュレータ) との境界</text>
+
+      <text class="tb c-real" x="24" y="50">実機 (GDK 4.2.5)</text>
+      <rect class="box" x="24" y="66" width="160" height="104" rx="6"/>
+      <text class="tmb" x="40" y="92">MotionExecutor</text>
+      <text class="ts" x="40" y="116">関節の目標を 100 Hz で</text>
+      <text class="ts" x="40" y="138">毎周期、状態を確認</text>
+      <line class="ln" x1="184" y1="104" x2="206" y2="104" marker-end="url(#ln-arrow)"/>
+      <rect class="box-real" x="208" y="66" width="230" height="104" rx="6"/>
+      <text class="tmb" x="224" y="92">GdkRobot</text>
+      <text class="ts" x="224" y="116">GDK の関数を呼ぶだけ</text>
+      <text class="ts" x="224" y="138">トルクは送らない</text>
+      <line class="ln-real" x1="438" y1="96" x2="728" y2="96" marker-end="url(#ln-real)"/>
+      <text class="tm" x="486" y="122">MoveArmJointServo(q, 0.012 s)</text>
+      <text class="tm" x="486" y="142">SetJointImpedance(kp)</text>
+      <text class="tm" x="486" y="162">SetPayload(m, c)</text>
+      <rect class="ctrl-real" x="730" y="66" width="246" height="118" rx="6"/>
+      <text class="ts c-real" x="968" y="58" text-anchor="end">コントローラの役目</text>
+      <text class="tb" x="746" y="90">G2 のコントローラ</text>
+      <text class="ts" x="746" y="113">目標の補間</text>
+      <text class="ts" x="746" y="133">関節インピーダンス (Kp) と減衰</text>
+      <text class="ts" x="746" y="153">重力補償 g(q) (ペイロード込み)</text>
+      <text class="ts" x="746" y="173">→ モーターとトルクセンサー</text>
+      <polyline class="ln-real" points="853,184 853,204 104,204 104,172" marker-end="url(#ln-real)"/>
+      <text class="ts" x="486" y="226">GetJointStates: 位置・速度・関節トルク (センサー)</text>
+
+      <text class="tb c-sim" x="24" y="296">Isaac Sim</text>
+      <rect class="box" x="24" y="312" width="160" height="104" rx="6"/>
+      <text class="tmb" x="40" y="338">MotionExecutor</text>
+      <text class="ts" x="40" y="362">関節の目標を 100 Hz で</text>
+      <text class="ts" x="40" y="384">毎周期、状態を確認</text>
+      <line class="ln" x1="184" y1="350" x2="206" y2="350" marker-end="url(#ln-arrow)"/>
+      <rect class="ctrl-sim" x="208" y="312" width="230" height="140" rx="6"/>
+      <text class="ts c-sim" x="438" y="304" text-anchor="end">コントローラの役目</text>
+      <text class="tmb" x="224" y="336">IsaacSimRobot</text>
+      <text class="tm" x="224" y="358">+ SimulatedG2Controller</text>
+      <text class="ts" x="224" y="381">目標の補間 (0.012 s)</text>
+      <text class="ts" x="224" y="401">Kp: GDK の範囲に丸める</text>
+      <text class="ts" x="224" y="421">Kd: 減衰比 0.7</text>
+      <text class="ts" x="224" y="441">g(q): Pinocchio、ペイロード込み</text>
+      <line class="ln-sim" x1="438" y1="342" x2="728" y2="342" marker-end="url(#ln-sim)"/>
+      <text class="tm" x="486" y="368">/g2_sim/joint_command</text>
+      <text class="ts" x="486" y="388">位置の目標 + 重力トルク (effort)</text>
+      <text class="tm" x="486" y="412">/g2_sim/joint_gains</text>
+      <text class="ts" x="486" y="432">Kp と Kd</text>
+      <rect class="box-sim" x="730" y="312" width="246" height="104" rx="6"/>
+      <text class="tb" x="746" y="336">Isaac Sim (ランチャー)</text>
+      <text class="ts" x="746" y="359">物理ステップごとに</text>
+      <text class="ts" x="746" y="379">関節ドライブと重力トルクを加える</text>
+      <text class="ts" x="746" y="401">PhysX 1000 Hz</text>
+      <polyline class="ln-sim" points="853,416 853,466 104,466 104,418" marker-end="url(#ln-sim)"/>
+      <text class="ts" x="486" y="488">/g2_sim/joint_states: 位置・速度 (関節トルクはアプリで作る)</text>
+    </svg>
+    </div>
+    <figcaption>色を付けた箱が「コントローラの役目」です。実機では境界の向こう (ロボットの中) に、Isaac Sim では境界のこちら側 (アプリの中) にあります。点線より左がアプリ、右がロボットまたはシミュレータです。</figcaption>
+  </figure>
+
+  <p>Isaac Sim の関節にかかるトルクは次の式になります。比例・微分の部分は PhysX の関節ドライブが陰的に解き、重力の部分はランチャーが物理ステップごとに加えます。</p>
+  <p class="formula">τ = K<sub>p</sub>(q<sub>ref</sub> − q) − K<sub>d</sub>v + g(q)</p>
+  <dl class="symbols">
+    <dt>q, v</dt><dd>関節の角度と角速度</dd>
+    <dt>q<sub>ref</sub></dt><dd>100 Hz の目標を 0.012 s かけて直線補間した値 (実機の <code>MoveArmJointServo</code> の補間をまねる)</dd>
+    <dt>K<sub>p</sub></dt><dd><code>setJointImpedance</code> の値を GDK の範囲に丸めたもの</dd>
+    <dt>K<sub>d</sub></dt><dd>初期姿勢の慣性から、減衰比 0.7 になるよう決めた値。実機のコントローラの値は分からない</dd>
+    <dt>g(q)</dt><dd>Pinocchio で計算した左腕の重力トルク。パンを持っている間はその質量も含む</dd>
+  </dl>
+
+  <h3>項目ごとの対応</h3>
+  <p>真ん中の列がタスクから見た約束、左右がそれぞれの実装です。幅の狭い画面では、約束、Isaac Sim、実機の順に並びます。</p>
+  <table class="ledger">
+    <thead>
+      <tr><th class="h-sim" scope="col">Isaac Sim</th><th class="h-con" scope="col">共通の約束</th><th class="h-real" scope="col">実機 (GDK 4.2.5)</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="sim" data-label="Isaac Sim"><code>/g2_sim/joint_states</code> と <code>/clock</code> が届くまで最大 30 秒待つ</td>
+        <td class="con"><strong>接続</strong><code>connect()</code><br>左腕の関節が読めることを確かめてから始める</td>
+        <td class="real" data-label="実機"><code>GDKInit()</code> のあと、<code>GetJointStates</code> に左腕の 7 関節がそろうかを確かめる。カメラの TF と内部パラメータもここで読む</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim"><code>/g2_sim/joint_states</code> (PhysX の位置・速度)</td>
+        <td class="con"><strong>関節の状態</strong><code>readState()</code><br>全関節の位置・速度・関節トルク</td>
+        <td class="real" data-label="実機"><code>GetJointStates</code> (<code>motor_position</code>、速度、トルクセンサー)</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">センサーがないので、制御則から作る: K<sub>p</sub>(q<sub>ref</sub> − q) + K<sub>d</sub>(v<sub>ref</sub> − v) + g(q)。v は関節の角速度</td>
+        <td class="con"><strong>関節トルク</strong><code>readState()</code> の effort<br>外力 (effort − g(q)) を推定し、6 N·m を超えたら接触として止める</td>
+        <td class="real" data-label="実機">関節トルクセンサーの値</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">模擬コントローラの剛性を切り替える (位置モードなら 1500 N·m/rad)</td>
+        <td class="con"><strong>制御モード</strong><code>setControlMode(3)</code><br>関節インピーダンスモード (3) で動かす</td>
+        <td class="real" data-label="実機"><code>SetControlMode(3)</code></td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">GDK の範囲に丸めて <code>/g2_sim/joint_gains</code> で送る。届かなかったときに備えて 1 秒ごとに送り直す</td>
+        <td class="con"><strong>剛性</strong><code>setJointImpedance(kp)</code><br>[300, 300, 300, 360, 150, 150, 150] N·m/rad。GDK の範囲は関節 1〜3 が 50〜500、4 が 60〜600、5〜7 が 30〜300</td>
+        <td class="real" data-label="実機"><code>SetJointImpedance(kp, 0)</code> (0 は左腕)</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">こちらで決める: [23, 25, 14, 15, 2.1, 2.4, 2.4] N·m·s/rad (初期姿勢の慣性から減衰比 0.7)</td>
+        <td class="con"><strong>減衰</strong>関数はない<br>アプリからは設定しない</td>
+        <td class="real" data-label="実機">ロボットのコントローラが決める (値は分からない)</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">アプリが Pinocchio で g(q) を計算して effort 欄で送り、ランチャーが物理ステップごとに加える</td>
+        <td class="con"><strong>重力補償</strong>関数はない<br>アプリはトルクを指令しない</td>
+        <td class="real" data-label="実機">ロボットのコントローラが行う</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">g(q) の計算にパンの質量を足す</td>
+        <td class="con"><strong>ペイロード</strong><code>setPayload(m, c)</code><br>つかんだら 40 g (重心はフランジ座標)、離したら 0</td>
+        <td class="real" data-label="実機"><code>SetPayload</code> (慣性は半径 3.5 cm の球で近似)</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">模擬コントローラが 0.012 s かけて直線補間し、位置の目標を <code>/g2_sim/joint_command</code> で送る。<code>joint_states</code> が届くたびにも送り直す</td>
+        <td class="con"><strong>腕の指令</strong><code>servoLeftArm(q, 0.012 s)</code><br>左腕 7 軸の目標を 100 Hz で送り続ける</td>
+        <td class="real" data-label="実機"><code>MoveArmJointServo(14 軸, 0.012, 0)</code>。補間はロボットが行う。後半の 7 軸は右腕で、開始時の値を送り続ける</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">ランチャーが固い関節ドライブ (2×10⁴ N·m/rad) で初期姿勢に保つ</td>
+        <td class="con"><strong>左腕以外</strong>指令しない<br>アプリは左腕とグリッパー以外を動かさない</td>
+        <td class="real" data-label="実機">右腕は上の後半 7 軸で保つ。腰と頭はロボットに任せる</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">関節 <code>idx31_gripper_l_inner_joint1</code> の角度 = 1.0 × GDK の位置 + 0。従属する 7 関節はランチャーが URDF の mimic の比率で動かす。指の力は 0.5 N·m まで</td>
+        <td class="con"><strong>グリッパー</strong><code>commandGripper(位置, 速度)</code><br>GDK の単位 (−0.785 で全開、0 で全閉)。開き幅は表で換算する (最大 84 mm)</td>
+        <td class="real" data-label="実機"><code>MoveEndEffectorJoint(位置, 速度, "left_tool")</code>。状態は <code>GetEndState</code></td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim"><code>/g2_sim/{head,hand_left}/{rgb,depth,camera_info}</code>。描画 60 Hz の 6 回に 1 回 (10 Hz)。要求した時刻より新しい画像を待つ。深度は RGB と同じ視点</td>
+        <td class="con"><strong>画像</strong><code>captureRgbd(カメラ)</code><br>カラー画像と、それに位置を合わせた深度 (m)</td>
+        <td class="real" data-label="実機">カラーを <code>GetLatestImage</code>、同じ時刻の深度を <code>GetNearestImage</code> で取り、深度からカラーへの TF で位置を合わせる。手先の深度は develop モードが必要</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim"><code>camera_info</code> (なければ設定ファイル)</td>
+        <td class="con"><strong>内部パラメータ</strong><code>captureRgbd</code> の結果に入る<br>投影と逆投影に使う</td>
+        <td class="real" data-label="実機"><code>GetCameraIntrinsic</code>。手先のカラーは魚眼</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">設定ファイルの値。手先は OmniPicker の外形から推定した仮の位置</td>
+        <td class="con"><strong>カメラの取り付け姿勢</strong><code>cameraMount(カメラ)</code><br>親リンクから光学座標系への姿勢</td>
+        <td class="real" data-label="実機"><code>GetTfFromSensor</code> (頭は <code>head_link3</code>、手先は <code>arm_l_end_link</code> 基準)。取れなければ設定ファイル</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">シミュレーション時刻 (<code>/clock</code>、use_sim_time)。10 秒進まなければ止める</td>
+        <td class="con"><strong>時計</strong><code>now()</code>、<code>sleepUntil(t)</code><br>100 Hz のサーボ周期をこの時計で刻む</td>
+        <td class="real" data-label="実機">PC の単調時計</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">関節の状態が届いているか</td>
+        <td class="con"><strong>異常の監視</strong><code>health()</code><br>異常ならその場で止める</td>
+        <td class="real" data-label="実機"><code>GetWholeBodyStatus</code> (左腕の非常停止、左腕と左グリッパーのエラー)</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">URDF の値</td>
+        <td class="con"><strong>関節リミット</strong><code>leftArmLimits()</code><br>リミットから 0.05 rad 離して動かす</td>
+        <td class="real" data-label="実機"><code>GetJointLimits</code> の値で狭める</td>
+      </tr>
+      <tr>
+        <td class="sim" data-label="Isaac Sim">PhysX が接触を計算する。ロボットどうしの衝突 (自己衝突) は既定で無効で、<code>--self-collision on</code> で有効</td>
+        <td class="con"><strong>ぶつかったとき</strong>インターフェースの外<br>計画で避け、動作中は追従誤差と外力で止める</td>
+        <td class="real" data-label="実機">本当にぶつかる。前もって防ぐのは計画の干渉チェックだけ</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Isaac Sim との ROS 2 トピック</h3>
+  <table class="plain">
+    <thead><tr><th scope="col">トピック</th><th scope="col">向き</th><th scope="col">内容</th></tr></thead>
+    <tbody>
+      <tr><td><code>/g2_sim/joint_states</code></td><td data-label="向き">Isaac Sim → アプリ</td><td data-label="内容">全関節の位置と速度</td></tr>
+      <tr><td><code>/g2_sim/joint_command</code></td><td data-label="向き">アプリ → Isaac Sim</td><td data-label="内容">左腕の位置の目標と重力トルク (effort 欄)、グリッパーの主関節の目標</td></tr>
+      <tr><td><code>/g2_sim/joint_gains</code></td><td data-label="向き">アプリ → Isaac Sim</td><td data-label="内容">左腕の剛性 (position 欄) と減衰 (velocity 欄)。後から起動しても受け取れる設定 (transient local)</td></tr>
+      <tr><td><code>/g2_sim/head/*</code><br><code>/g2_sim/hand_left/*</code></td><td data-label="向き">Isaac Sim → アプリ</td><td data-label="内容"><code>rgb</code>、<code>depth</code>、<code>camera_info</code> (10 Hz)</td></tr>
+      <tr><td><code>/clock</code></td><td data-label="向き">Isaac Sim → アプリ</td><td data-label="内容">シミュレーション時刻</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Isaac Sim は公式コンテナ (中身は Ubuntu 24.04 と同梱の ROS 2 Jazzy)、アプリは ROS 2 Jazzy のコンテナで動かします。どちらも host ネットワークで、コンテナ間の DDS は UDP だけを使います。</p>
+</section>
+
+<section id="to-real" aria-labelledby="h-to-real">
+  <h2 id="h-to-real">実機に移すときに確かめること</h2>
+  <p>タスクのコードは同じでも、シミュレーションで決め打ちしている部分があります。実機ではまだ動かしていません (GDK のバックエンドは、公開ドキュメントの API をもとに書き、スタブでコンパイルだけ確かめています)。</p>
+  <ul class="checks">
+    <li><strong>手先の深度</strong>: 通常のモードでは出ないので、develop モードに切り替えます (<code>gdk mode-switch --mode develop</code>)。使えなければ頭カメラだけで続けます。</li>
+    <li><strong>カメラの取り付け姿勢</strong>: TF から読みます。最初は把持の手前で止め、頭カメラで検出したパンの位置が実際と合うかを見ます。</li>
+    <li><strong>手先カメラの歪み</strong>: 実機の手先カラーは魚眼です。<code>GetCameraIntrinsic</code> の係数を OpenCV の k1, k2, p1, p2, k3 として扱っているので、魚眼のモデルだった場合は変換を直します。</li>
+    <li><strong>画像バッファの並び</strong>: 画像データの型と並びは公開資料に書かれていないため、いくつかの形に対応させています。画像が崩れたら <code>src/robot/gdk_robot.cpp</code> の変換を直します。</li>
+    <li><strong>グリッパーの開き幅</strong>: 位置と指の間隔の表は URDF から計算した値です。把持の判定に使うので、実測して合わせます。</li>
+    <li><strong>トースターの位置</strong>: カメラでは推定せず、設定ファイルの値を使います。数 mm の誤差で庫内の縁に当たりうるので、実測して書きます。</li>
+    <li><strong>外力の閾値</strong>: 実機の関節トルクはセンサーの値で、シミュレーションでは制御則から作った値です。6 N·m の閾値は実機のノイズに合わせて調整します。</li>
+    <li><strong>動きの硬さ</strong>: シミュレーションの減衰はこちらで決めた値で、実機のコントローラの値は分かりません。最初は速度 (関節 0.6 rad/s、直線 0.05 m/s) をさらに下げます。</li>
+    <li><strong>時計</strong>: 実機は PC の時計で 100 Hz を刻みます。GDK とのやりとりが遅れると、追従誤差として現れます。</li>
+    <li><strong>衝突への備え</strong>: 実機には PhysX のような「ぶつかったら止まる」仕組みはありません。前もって防ぐのは計画の干渉チェックで、動作中は追従誤差・外力・非常停止の監視で止めます。非常停止を手元に置き、腕の届く範囲に人がいない状態で、開始前の確認に答えてから始めます。</li>
+  </ul>
+</section>
+
+<section id="collision" aria-labelledby="h-collision">
+  <h2 id="h-collision">干渉の防ぎ方</h2>
+  <p>実機でもシミュレーションでも、腕を動かす前に計画の段階で干渉を確かめます。動かしている間は、指令と状態を 100 Hz で監視します。</p>
+
+  <h3>計画で確かめること</h3>
+  <ul>
+    <li><strong>環境</strong>: グリッパーの箱・前腕の球・持っているパンの点を、トースター (開口部を除く本体と扉) と、検出したテーブル面に対して調べます。</li>
+    <li><strong>自己干渉</strong>: genie_sim_robot_model の URDF の衝突形状 (腕は球の集まり、胴体・頭・右グリッパーは凸包) に、グリッパーを覆う球と持っているパンを加えて調べます。</li>
+    <li>形状は見た目のメッシュを覆うだけ膨らませ (腕の球は 7 mm、凸包は 9 mm)、さらに 10 mm 以上離します。</li>
+    <li>上腕と胴体は、衝突形状どうしが常に 12 mm 以内にあり、膨らませると常に重なります。この組だけは膨らませずに 3 mm 離します。</li>
+    <li>軌道はサンプル点の間も確かめます。腕のどの点も「関節の移動量の合計 × 1 m」より遠くは動かないので、両端のすき間からこの量を引いても余れば、区間全体が安全です。足りなければ区間を分けて調べます。</li>
+  </ul>
+
+  <figure class="small">
+    <svg viewBox="0 0 640 230" role="img" aria-labelledby="pad-title">
+      <title id="pad-title">腕の球を 7 mm、胴体の凸包を 9 mm 膨らませ、膨らませた形どうしを 10 mm 以上離す図</title>
+      <defs>
+        <marker id="pd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="mk" d="M0,1L10,5L0,9z"/></marker>
+      </defs>
+      <circle class="pad" cx="150" cy="112" r="72"/>
+      <circle class="shape" cx="150" cy="112" r="56"/>
+      <text class="t" x="150" y="117" text-anchor="middle">腕の球</text>
+      <text class="ts" x="150" y="30" text-anchor="middle">+7 mm</text>
+      <polyline class="pad" points="332,24 332,200"/>
+      <polygon class="shape" points="352,26 560,18 616,112 560,206 352,198"/>
+      <text class="t" x="480" y="117" text-anchor="middle">胴体の凸包</text>
+      <text class="ts" x="332" y="218" text-anchor="middle">+9 mm</text>
+      <line class="dim" x1="224" y1="112" x2="330" y2="112" marker-start="url(#pd-arrow)" marker-end="url(#pd-arrow)"/>
+      <text class="t" x="277" y="102" text-anchor="middle">10 mm 以上</text>
+    </svg>
+    <figcaption>破線が膨らませた形です (寸法は誇張しています)。膨らませる量は、見た目のメッシュが衝突形状からはみ出す最大値 (腕 6.8 mm、胴体 8.8 mm) から決めました。</figcaption>
+  </figure>
+
+  <h3>動かしている間に確かめること</h3>
+  <ul>
+    <li>指令が有限で、関節リミットの内側にあり、1 周期の変化が 0.02 rad 以下か</li>
+    <li>指令と実測の差が 0.25 rad 以下か</li>
+    <li>外力 (関節トルク − g(q)) が 6 N·m 以下か。網に載せる区間と後退は除く</li>
+    <li>非常停止やエラーがないか</li>
+  </ul>
+  <p>どれかを外れたらその場で止まり、以降の動作はしません。</p>
+</section>
+
+<section id="physx" aria-labelledby="h-physx">
+  <h2 id="h-physx">Isaac Sim での自己衝突</h2>
+  <p>計画の干渉チェックが正しく働いているかを、シミュレーションで物理的にも確かめられるようにしました。既定では PhysX のロボット自己衝突は無効で、<code>--self-collision on</code> で有効になります。実機には関係しない、シミュレーションだけの確認です。</p>
+  <p>有効にしても、関節でつながる親子のリンク (32 組) は PhysX が自動で除外します。それ以外で構造上いつも接している 23 組だけを、理由と根拠を付けて除外します。分類は <code>scripts/analyze_physx_self_collision.py</code> が URDF の衝突形状から計算し、CI で一致を確かめます。</p>
+  <table class="plain">
+    <thead><tr><th scope="col">除外する組</th><th scope="col">組数 (左右)</th><th scope="col">例と理由</th></tr></thead>
+    <tbody>
+      <tr><td>固定の取り付け部</td><td data-label="組数 (左右)">6</td><td data-label="例と理由">第 7 リンクとグリッパー本体・手先カメラなど。固定関節だけでつながり、互いに動かない</td></tr>
+      <tr><td>ピンで結合した部分</td><td data-label="組数 (左右)">4</td><td data-label="例と理由">グリッパー本体と各指の第 2 リンク。実機ではピンで結合しているが、PhysX には閉じたリンク機構を渡さないので重なったままになる</td></tr>
+      <tr><td>同じ指のリンク機構</td><td data-label="組数 (左右)">8</td><td data-label="例と理由">同じ指の第 1〜3 リンクの組。1 自由度の機構で、重なりは細いリンクの凸包による。左右の指どうしは除外しない</td></tr>
+      <tr><td>関節の収納部</td><td data-label="組数 (左右)">4</td><td data-label="例と理由">肩の第 1 リンクと胴体 (約 38 mm)、手首の第 5 と第 7 リンク (54〜66 mm)。調べたどの姿勢でも重なる</td></tr>
+      <tr><td>保持している腰</td><td data-label="組数 (左右)">1</td><td data-label="例と理由"><code>body_link2</code> と <code>body_link4</code>。このシーンでは腰を動かさず、初期姿勢で 28 mm 重なる</td></tr>
+    </tbody>
+  </table>
+
+  <h3>段階確認の結果 (2026-12-21)</h3>
+  <p>アプリを使わず、ランチャーが関節に目標を与えて 4 段階を動かします。腕の動きがトースターを通るため、机・トースター・パンは置きません。</p>
+  <table class="plain">
+    <thead><tr><th scope="col">段階</th><th scope="col">動き</th><th scope="col">自己衝突なし</th><th scope="col">あり</th></tr></thead>
+    <tbody>
+      <tr><td>静止</td><td data-label="動き">初期姿勢のまま 2 秒</td><td data-label="自己衝突なし">合格</td><td data-label="あり">合格</td></tr>
+      <tr><td>グリッパー開閉</td><td data-label="動き">左右を全開、全閉、初期値の順に 9 秒</td><td data-label="自己衝突なし">合格</td><td data-label="あり">合格</td></tr>
+      <tr><td>腕の移動</td><td data-label="動き">前腕を胴体から離した姿勢へ動かして戻す</td><td data-label="自己衝突なし">合格</td><td data-label="あり">合格</td></tr>
+      <tr><td>押し込み</td><td data-label="動き">前腕を腰へ 5.3 mm 押し込む目標へ動かして戻す</td><td data-label="自己衝突なし">不合格 (想定どおり。接触を検出しない)</td><td data-label="あり">合格</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>接触のない 3 段階は、なしとありで、誤差・速度・トルクが 6 桁まで同じでした。23 組を除外して自己衝突を有効にしても、普段の動きは変わりません。</li>
+    <li>押し込みでは、前腕と腰の接触を、形状からの予測より 14 ms 遅いだけの時刻に検出し、貫通 0.001 mm で止めました。発散はなく、初期姿勢に 0.74 mrad の誤差で戻りました。</li>
+    <li>PhysX の形状と解析の差は、前腕と腰で 0.2 mm 以内、上腕と胴体で約 0.8 mm でした。計画側の余裕 (3 mm と 10 mm) より小さい差です。</li>
+  </ul>
+</section>
+
+<section id="status" aria-labelledby="h-status">
+  <h2 id="h-status">検証状況</h2>
+  <table class="plain">
+    <thead><tr><th scope="col">確かめたこと</th><th scope="col">結果</th></tr></thead>
+    <tbody>
+      <tr><td>ビルドとテスト</td><td data-label="結果">C++ のテスト 13 本、Python のテスト 15 件がすべて成功</td></tr>
+      <tr><td>モック</td><td data-label="結果">パンの位置 13 通りのうち 12 通りで成功。左肩に近すぎる 1 通りは、腕を動かさずに計画の段階で止まる</td></tr>
+      <tr><td>Isaac Sim (自己衝突なし)</td><td data-label="結果">タスク全体が 1 回成功 (2026-12-18)</td></tr>
+      <tr><td>Isaac Sim (自己衝突あり)</td><td data-label="結果">段階確認は 4 段階すべて合格。タスク全体はまだ</td></tr>
+      <tr><td>実機</td><td data-label="結果">まだ。GDK のバックエンドはスタブでコンパイルだけ確認</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="docs" aria-labelledby="h-docs">
+  <h2 id="h-docs">資料</h2>
+  <ul>
+    <li><a href="https://github.com/mamoru1126/agibot_g2_control/blob/master/README.md">README</a>: ビルドとテストの方法</li>
+    <li><a href="https://github.com/mamoru1126/agibot_g2_control/blob/master/docs/plan.md">計画書</a>: 要求、決めたこと、把持と差し込みの考え方、テストの一覧</li>
+    <li><a href="https://github.com/mamoru1126/agibot_g2_control/blob/master/docs/isaac_sim.md">Isaac Sim での実行</a>: Docker での起動、映像の見方と録画、自己衝突の段階確認</li>
+    <li><a href="https://github.com/mamoru1126/agibot_g2_control/blob/master/docs/real_robot.md">実機での実行</a>: GDK を使うビルド、develop モード、動かす前の確認</li>
+    <li><a href="https://github.com/mamoru1126/agibot_g2_control/blob/master/log/2026-12-18-g2-self-collision.md">自己干渉の調査記録</a>: 解析と Isaac Sim での確認の詳細</li>
+  </ul>
+</section>
+
+<footer>
+  <p>このページは <a href="https://github.com/mamoru1126/agibot_g2_control">mamoru1126/agibot_g2_control</a> の master のルートから GitHub Pages で公開しています。2026-12-21 時点の内容です。</p>
+</footer>
+
+</main>
+</div>
+</body>
+</html>
