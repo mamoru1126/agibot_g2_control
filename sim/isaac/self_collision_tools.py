@@ -289,6 +289,8 @@ class StageMonitor:
                 failures.append("期待した自己接触 (" + "/".join(sorted(group_a)) + " と " + "/".join(sorted(group_b))
                                 + ") が検出されなかった")
             notes += ["そのほかの自己接触: " + ContactLog.describe(r) for r in touching if r not in wanted]
+        # The checks build only the robot and the ground: any touching environment contact is unexpected.
+        failures += ["想定外の環境接触: " + ContactLog.describe(r) for r in self.contacts.touching("environment")]
         arm_error = max((self.error.get(n, math.inf) for n in ARM), default=math.inf)
         if not self.stopped and not arm_error <= self.max_tracking_error:
             failures.append(f"終了時の左腕の追従誤差 {arm_error:.4f} rad が {self.max_tracking_error} rad を超えた")

@@ -861,9 +861,13 @@ def main():
         from isaacsim.core.utils.viewports import set_camera_view
         set_camera_view(eye=np.array([-2.2, 2.5, 1.05]), target=np.array([0.35, 0.0, 0.82]))
 
-    build_table(stage)
-    build_toaster(stage)
-    build_bun(stage)
+    if ARGS.check:
+        # The checks are about the robot itself; their arm motions would sweep through the toaster.
+        log("check: the table, toaster and bun are not built (robot and ground only)")
+    else:
+        build_table(stage)
+        build_toaster(stage)
+        build_bun(stage)
     build_graph(art_root, cameras)
 
     # Contacts of the robot links: the PhysX contact report of the previous step, read at every

@@ -140,6 +140,17 @@ class StageTest(unittest.TestCase):
         json.dumps(good, allow_nan=False)
         # Tracking error at the end of the stage.
         self.assertFalse(self.run_stage(static, error=0.05)["ok"])
+        # The checks build no table or toaster: a touching environment contact fails the stage, a
+        # speculative one (still apart, no impulse, like the wheels above the ground) does not.
+        monitor = tools.StageMonitor(static, self.checks, ROOT)
+        names = list(INITIAL)
+        monitor.on_contact(0.0, link("chassis_lwheel_front_link2"), "/World/Ground/collisionPlane", [(0.02, 0.0)])
+        monitor.record(0.0, names, [INITIAL[n] for n in names], [0.0] * len(names), INITIAL)
+        self.assertTrue(monitor.result()["ok"])
+        monitor.on_contact(0.001, link("gripper_l_outer_link4"), "/World/Toaster/Top", [(-6e-06, 1.53)])
+        result = monitor.result()
+        self.assertFalse(result["ok"])
+        self.assertIn("想定外の環境接触: gripper_l_outer_link4 - /World/Toaster/Top", result["failures"][0])
 
     def test_stops(self):
         static = self.stages[0]
