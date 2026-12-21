@@ -217,6 +217,8 @@ ROS_DOMAIN_ID=187 docker compose run --rm isaac --headless --check all --self-co
 - `--verify` の行は、除外リストが URDF から求めた候補と一致することを確かめます
   (`python3-scipy` を使うので、先にイメージを更新します)。
 - `off` は比較用の基準です。PhysX が自己衝突を見ないので、probe は「期待した自己接触が検出されなかった」で不合格になります。
+- 2026-12-21 の結果: `on` は 4 段階すべて合格、`off` は probe だけ不合格 (`log/reports/`、詳細は
+  `log/2026-12-18-g2-self-collision.md`)。
 - 腕は起動直後と同じ固いドライブ (2×10⁴ N·m/rad) で動かします。実機に近いインピーダンスでの応答は、
   下のタスク全体の実行で確かめます。
 - 机・トースター・パンは置きません (ロボットと床だけ)。arm と probe の腕の動きがトースターを通るためです
