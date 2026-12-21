@@ -1,0 +1,682 @@
+{
+  "launcher": "sim/isaac/run_g2_toaster_scene.py",
+  "self_collision": false,
+  "physics_hz": 1000.0,
+  "robot_usd": "/isaac-sim/g2_usd/g2_sim_5/g2_sim.usda",
+  "usd_cache": "/isaac-sim/g2_usd",
+  "import_settings": {
+    "fix_base": true,
+    "merge_fixed_joints": false,
+    "merge_mesh": false,
+    "collision_from_visuals": false,
+    "allow_self_collision": false
+  },
+  "filtered_pairs_file": null,
+  "filtered_pairs_applied": [],
+  "hull_vertex_limit": null,
+  "asset_settings": {
+    "articulation_root": "/World/G2/Geometry/base_link",
+    "enabled_self_collisions": null,
+    "enabled_self_collisions_authored": false,
+    "rigid_bodies": 56,
+    "bodies_with_colliders": 44,
+    "colliders": 74,
+    "collider_approximations": {
+      "convexHull": 27,
+      "Sphere": 38,
+      "Cylinder": 6,
+      "Cube": 3
+    },
+    "hull_vertex_limits": {},
+    "joints": 56,
+    "joints_with_collision_enabled": [],
+    "joints_excluded_from_articulation": [],
+    "parent_child_pairs_with_colliders": [
+      [
+        "body_link1",
+        "body_link2"
+      ],
+      [
+        "body_link2",
+        "body_link3"
+      ],
+      [
+        "body_link3",
+        "body_link4"
+      ],
+      [
+        "body_link4",
+        "body_link5"
+      ],
+      [
+        "arm_l_link1",
+        "arm_l_link2"
+      ],
+      [
+        "arm_l_link2",
+        "arm_l_link3"
+      ],
+      [
+        "arm_l_link3",
+        "arm_l_link4"
+      ],
+      [
+        "arm_l_link4",
+        "arm_l_link5"
+      ],
+      [
+        "arm_l_link5",
+        "arm_l_link6"
+      ],
+      [
+        "arm_l_link6",
+        "arm_l_link7"
+      ],
+      [
+        "arm_r_link1",
+        "arm_r_link2"
+      ],
+      [
+        "arm_r_link2",
+        "arm_r_link3"
+      ],
+      [
+        "arm_r_link3",
+        "arm_r_link4"
+      ],
+      [
+        "arm_r_link4",
+        "arm_r_link5"
+      ],
+      [
+        "arm_r_link5",
+        "arm_r_link6"
+      ],
+      [
+        "arm_r_link6",
+        "arm_r_link7"
+      ],
+      [
+        "gripper_l_base_link",
+        "gripper_l_inner_link1"
+      ],
+      [
+        "gripper_l_inner_link1",
+        "gripper_l_inner_link3"
+      ],
+      [
+        "gripper_l_inner_link3",
+        "gripper_l_inner_link4"
+      ],
+      [
+        "gripper_l_inner_link4",
+        "gripper_l_inner_link2"
+      ],
+      [
+        "gripper_l_base_link",
+        "gripper_l_outer_link1"
+      ],
+      [
+        "gripper_l_outer_link1",
+        "gripper_l_outer_link3"
+      ],
+      [
+        "gripper_l_outer_link3",
+        "gripper_l_outer_link4"
+      ],
+      [
+        "gripper_l_outer_link4",
+        "gripper_l_outer_link2"
+      ],
+      [
+        "gripper_r_base_link",
+        "gripper_r_inner_link1"
+      ],
+      [
+        "gripper_r_inner_link1",
+        "gripper_r_inner_link3"
+      ],
+      [
+        "gripper_r_inner_link3",
+        "gripper_r_inner_link4"
+      ],
+      [
+        "gripper_r_inner_link4",
+        "gripper_r_inner_link2"
+      ],
+      [
+        "gripper_r_base_link",
+        "gripper_r_outer_link1"
+      ],
+      [
+        "gripper_r_outer_link1",
+        "gripper_r_outer_link3"
+      ],
+      [
+        "gripper_r_outer_link3",
+        "gripper_r_outer_link4"
+      ],
+      [
+        "gripper_r_outer_link4",
+        "gripper_r_outer_link2"
+      ]
+    ],
+    "filtered_pairs": []
+  },
+  "stage_settings": {
+    "articulation_root": "/World/G2/Geometry/base_link",
+    "enabled_self_collisions": false,
+    "enabled_self_collisions_authored": true,
+    "rigid_bodies": 56,
+    "bodies_with_colliders": 44,
+    "colliders": 74,
+    "collider_approximations": {
+      "convexHull": 27,
+      "Sphere": 38,
+      "Cylinder": 6,
+      "Cube": 3
+    },
+    "hull_vertex_limits": {},
+    "joints": 56,
+    "joints_with_collision_enabled": [],
+    "joints_excluded_from_articulation": [],
+    "parent_child_pairs_with_colliders": [
+      [
+        "body_link1",
+        "body_link2"
+      ],
+      [
+        "body_link2",
+        "body_link3"
+      ],
+      [
+        "body_link3",
+        "body_link4"
+      ],
+      [
+        "body_link4",
+        "body_link5"
+      ],
+      [
+        "arm_l_link1",
+        "arm_l_link2"
+      ],
+      [
+        "arm_l_link2",
+        "arm_l_link3"
+      ],
+      [
+        "arm_l_link3",
+        "arm_l_link4"
+      ],
+      [
+        "arm_l_link4",
+        "arm_l_link5"
+      ],
+      [
+        "arm_l_link5",
+        "arm_l_link6"
+      ],
+      [
+        "arm_l_link6",
+        "arm_l_link7"
+      ],
+      [
+        "arm_r_link1",
+        "arm_r_link2"
+      ],
+      [
+        "arm_r_link2",
+        "arm_r_link3"
+      ],
+      [
+        "arm_r_link3",
+        "arm_r_link4"
+      ],
+      [
+        "arm_r_link4",
+        "arm_r_link5"
+      ],
+      [
+        "arm_r_link5",
+        "arm_r_link6"
+      ],
+      [
+        "arm_r_link6",
+        "arm_r_link7"
+      ],
+      [
+        "gripper_l_base_link",
+        "gripper_l_inner_link1"
+      ],
+      [
+        "gripper_l_inner_link1",
+        "gripper_l_inner_link3"
+      ],
+      [
+        "gripper_l_inner_link3",
+        "gripper_l_inner_link4"
+      ],
+      [
+        "gripper_l_inner_link4",
+        "gripper_l_inner_link2"
+      ],
+      [
+        "gripper_l_base_link",
+        "gripper_l_outer_link1"
+      ],
+      [
+        "gripper_l_outer_link1",
+        "gripper_l_outer_link3"
+      ],
+      [
+        "gripper_l_outer_link3",
+        "gripper_l_outer_link4"
+      ],
+      [
+        "gripper_l_outer_link4",
+        "gripper_l_outer_link2"
+      ],
+      [
+        "gripper_r_base_link",
+        "gripper_r_inner_link1"
+      ],
+      [
+        "gripper_r_inner_link1",
+        "gripper_r_inner_link3"
+      ],
+      [
+        "gripper_r_inner_link3",
+        "gripper_r_inner_link4"
+      ],
+      [
+        "gripper_r_inner_link4",
+        "gripper_r_inner_link2"
+      ],
+      [
+        "gripper_r_base_link",
+        "gripper_r_outer_link1"
+      ],
+      [
+        "gripper_r_outer_link1",
+        "gripper_r_outer_link3"
+      ],
+      [
+        "gripper_r_outer_link3",
+        "gripper_r_outer_link4"
+      ],
+      [
+        "gripper_r_outer_link4",
+        "gripper_r_outer_link2"
+      ]
+    ],
+    "filtered_pairs": []
+  },
+  "physx_mimic_joints": [],
+  "software_mimic_joints": [
+    "idx32_gripper_l_inner_joint3",
+    "idx33_gripper_l_inner_joint4",
+    "idx39_gripper_l_inner_joint0",
+    "idx41_gripper_l_outer_joint1",
+    "idx42_gripper_l_outer_joint3",
+    "idx43_gripper_l_outer_joint4",
+    "idx49_gripper_l_outer_joint0",
+    "idx72_gripper_r_inner_joint3",
+    "idx73_gripper_r_inner_joint4",
+    "idx79_gripper_r_inner_joint0",
+    "idx81_gripper_r_outer_joint1",
+    "idx82_gripper_r_outer_joint3",
+    "idx83_gripper_r_outer_joint4",
+    "idx89_gripper_r_outer_joint0"
+  ],
+  "contacts": [
+    {
+      "kind": "environment",
+      "a": "chassis_lwheel_front_link2",
+      "b": "/World/Ground/collisionPlane",
+      "touching": false,
+      "first_report_s": 0.0,
+      "first_touch_s": null,
+      "last_report_s": 13.711,
+      "reports": 13712,
+      "points": 27424,
+      "min_separation_m": 0.019999,
+      "max_impulse_Ns": 0.0
+    },
+    {
+      "kind": "environment",
+      "a": "chassis_lwheel_rear_link2",
+      "b": "/World/Ground/collisionPlane",
+      "touching": false,
+      "first_report_s": 0.0,
+      "first_touch_s": null,
+      "last_report_s": 13.711,
+      "reports": 13712,
+      "points": 27424,
+      "min_separation_m": 0.019999,
+      "max_impulse_Ns": 0.0
+    },
+    {
+      "kind": "environment",
+      "a": "chassis_rwheel_front_link2",
+      "b": "/World/Ground/collisionPlane",
+      "touching": false,
+      "first_report_s": 0.0,
+      "first_touch_s": null,
+      "last_report_s": 13.711,
+      "reports": 13712,
+      "points": 27424,
+      "min_separation_m": 0.019999,
+      "max_impulse_Ns": 0.0
+    },
+    {
+      "kind": "environment",
+      "a": "chassis_rwheel_rear_link2",
+      "b": "/World/Ground/collisionPlane",
+      "touching": false,
+      "first_report_s": 0.0,
+      "first_touch_s": null,
+      "last_report_s": 13.711,
+      "reports": 13712,
+      "points": 27424,
+      "min_separation_m": 0.019999,
+      "max_impulse_Ns": 0.0
+    },
+    {
+      "kind": "environment",
+      "a": "gripper_l_outer_link4",
+      "b": "/World/Toaster/Top",
+      "touching": true,
+      "first_report_s": 13.294,
+      "first_touch_s": 13.309,
+      "last_report_s": 13.711,
+      "reports": 418,
+      "points": 418,
+      "min_separation_m": -6e-06,
+      "max_impulse_Ns": 1.533117
+    }
+  ],
+  "settle_self_contacts": [],
+  "checks": [
+    {
+      "name": "static",
+      "description": "初期姿勢のまま保持 (自己接触なし、静止を期待)",
+      "ok": true,
+      "failures": [],
+      "notes": [],
+      "steps": 2001,
+      "sim_time_s": 2.0,
+      "stopped": null,
+      "nonfinite_joints": [],
+      "final_arm_error_rad": 0.000733,
+      "final_error_rad": {
+        "idx21_arm_l_joint1": 0.000733,
+        "idx22_arm_l_joint2": 0.000232,
+        "idx23_arm_l_joint3": 0.000118,
+        "idx24_arm_l_joint4": 0.000543,
+        "idx25_arm_l_joint5": 5e-06,
+        "idx26_arm_l_joint6": 5.8e-05,
+        "idx27_arm_l_joint7": 1.2e-05,
+        "idx31_gripper_l_inner_joint1": 0.000397,
+        "idx71_gripper_r_inner_joint1": 0.001042
+      },
+      "max_speed_rad_s": {
+        "idx42_gripper_l_outer_joint3": 0.014,
+        "idx41_gripper_l_outer_joint1": 0.0114,
+        "idx31_gripper_l_inner_joint1": 0.0111
+      },
+      "max_effort": {
+        "idx01_body_joint1": 75.845,
+        "idx02_body_joint2": 74.967,
+        "idx03_body_joint3": 73.37
+      },
+      "self_contacts": [],
+      "environment_contacts": [
+        {
+          "kind": "environment",
+          "a": "chassis_lwheel_front_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 2.0,
+          "reports": 2001,
+          "points": 4002,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        },
+        {
+          "kind": "environment",
+          "a": "chassis_lwheel_rear_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 2.0,
+          "reports": 2001,
+          "points": 4002,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        },
+        {
+          "kind": "environment",
+          "a": "chassis_rwheel_front_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 2.0,
+          "reports": 2001,
+          "points": 4002,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        },
+        {
+          "kind": "environment",
+          "a": "chassis_rwheel_rear_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 2.0,
+          "reports": 2001,
+          "points": 4002,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        }
+      ]
+    },
+    {
+      "name": "grippers",
+      "description": "左右のグリッパーを全開 -> 全閉 -> 初期値 (自己接触なしを期待)",
+      "ok": true,
+      "failures": [],
+      "notes": [],
+      "steps": 9001,
+      "sim_time_s": 9.0,
+      "stopped": null,
+      "nonfinite_joints": [],
+      "final_arm_error_rad": 0.000733,
+      "final_error_rad": {
+        "idx21_arm_l_joint1": 0.000733,
+        "idx22_arm_l_joint2": 0.000232,
+        "idx23_arm_l_joint3": 0.000118,
+        "idx24_arm_l_joint4": 0.000543,
+        "idx25_arm_l_joint5": 5e-06,
+        "idx26_arm_l_joint6": 5.8e-05,
+        "idx27_arm_l_joint7": 1.2e-05,
+        "idx31_gripper_l_inner_joint1": 0.000397,
+        "idx71_gripper_r_inner_joint1": 0.001042
+      },
+      "max_speed_rad_s": {
+        "idx81_gripper_r_outer_joint1": 0.6223,
+        "idx41_gripper_l_outer_joint1": 0.6221,
+        "idx71_gripper_r_inner_joint1": 0.6218
+      },
+      "max_effort": {
+        "idx01_body_joint1": 73.379,
+        "idx02_body_joint2": 73.214,
+        "idx03_body_joint3": 72.493
+      },
+      "self_contacts": [],
+      "environment_contacts": [
+        {
+          "kind": "environment",
+          "a": "chassis_lwheel_front_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 9.0,
+          "reports": 9001,
+          "points": 18002,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        },
+        {
+          "kind": "environment",
+          "a": "chassis_lwheel_rear_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 9.0,
+          "reports": 9001,
+          "points": 18002,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        },
+        {
+          "kind": "environment",
+          "a": "chassis_rwheel_front_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 9.0,
+          "reports": 9001,
+          "points": 18002,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        },
+        {
+          "kind": "environment",
+          "a": "chassis_rwheel_rear_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 9.0,
+          "reports": 9001,
+          "points": 18002,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        }
+      ]
+    },
+    {
+      "name": "arm",
+      "description": "左腕を前腕と胴体が離れた姿勢へ動かして戻す (自己接触なしを期待)",
+      "ok": false,
+      "failures": [
+        "途中停止: idx32_gripper_l_inner_joint3 の速度 23.9 rad/s が上限 20 rad/s を超えた"
+      ],
+      "notes": [],
+      "steps": 1710,
+      "sim_time_s": 1.709,
+      "stopped": "idx32_gripper_l_inner_joint3 の速度 23.9 rad/s が上限 20 rad/s を超えた",
+      "nonfinite_joints": [],
+      "final_arm_error_rad": 0.049199,
+      "final_error_rad": {
+        "idx21_arm_l_joint1": 0.012169,
+        "idx22_arm_l_joint2": 0.028604,
+        "idx23_arm_l_joint3": 0.049199,
+        "idx24_arm_l_joint4": 0.016111,
+        "idx25_arm_l_joint5": 0.009117,
+        "idx26_arm_l_joint6": 0.042222,
+        "idx27_arm_l_joint7": 0.022137,
+        "idx31_gripper_l_inner_joint1": 0.060346,
+        "idx71_gripper_r_inner_joint1": 0.000537
+      },
+      "max_speed_rad_s": {
+        "idx33_gripper_l_inner_joint4": 33.9969,
+        "idx32_gripper_l_inner_joint3": 23.9201,
+        "idx42_gripper_l_outer_joint3": 15.5304
+      },
+      "max_effort": {
+        "idx23_arm_l_joint3": 915.531,
+        "idx05_body_joint5": 821.178,
+        "idx01_body_joint1": 657.457
+      },
+      "self_contacts": [],
+      "environment_contacts": [
+        {
+          "kind": "environment",
+          "a": "chassis_lwheel_front_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 1.709,
+          "reports": 1710,
+          "points": 3420,
+          "min_separation_m": 0.019999,
+          "max_impulse_Ns": 0.0
+        },
+        {
+          "kind": "environment",
+          "a": "chassis_lwheel_rear_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 1.709,
+          "reports": 1710,
+          "points": 3420,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        },
+        {
+          "kind": "environment",
+          "a": "chassis_rwheel_front_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 1.709,
+          "reports": 1710,
+          "points": 3420,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        },
+        {
+          "kind": "environment",
+          "a": "chassis_rwheel_rear_link2",
+          "b": "/World/Ground/collisionPlane",
+          "touching": false,
+          "first_report_s": 0.0,
+          "first_touch_s": null,
+          "last_report_s": 1.709,
+          "reports": 1710,
+          "points": 3420,
+          "min_separation_m": 0.02,
+          "max_impulse_Ns": 0.0
+        },
+        {
+          "kind": "environment",
+          "a": "gripper_l_outer_link4",
+          "b": "/World/Toaster/Top",
+          "touching": true,
+          "first_report_s": 1.292,
+          "first_touch_s": 1.307,
+          "last_report_s": 1.709,
+          "reports": 418,
+          "points": 418,
+          "min_separation_m": -6e-06,
+          "max_impulse_Ns": 1.533117
+        }
+      ]
+    }
+  ],
+  "checks_ok": false
+}
