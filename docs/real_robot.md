@@ -65,6 +65,7 @@ python3 camera_web_viewer.py
 
 - Web ビューアで頭カラー・頭深度・左手先カラー (と左手先深度) が見える
 - 非常停止ボタンが手元にあり、腕の届く範囲に人がいない
+- ロボットの衝突検知が有効になっている (`GetCollisionDetectionConfig`)。アプリはこの設定を変えません
 - トースターの扉が開いていて、電源が切れている
 - 設定ファイルの速度 (`robot.max_joint_velocity` 0.6 rad/s、`task.linear_speed` 0.05 m/s) は最初はさらに下げてもよい
 
@@ -87,12 +88,28 @@ source ~/.cache/agibot/app/env.sh
 | 制御モードと剛性 | `SetControlMode(3)`、`SetJointImpedance(kp, 0)` (0 = 左腕) |
 | 腕の指令 | `MoveArmJointServo(14 関節の位置, 周期 0.012 s, 0)` を 100 Hz で送信。右腕の 7 つは開始時の値のまま |
 | グリッパ | `MoveEndEffectorJoint(位置, 速度, "left_tool")` (−0.785 で全開、0 で全閉) |
-| 把持物の重さ | `SetPayload` (把持後に設定、離した後に 0 に戻す) |
+| 把持物の重さ | `SetPayload` (把持後に設定、離した後に 0 に戻す。重心と慣性は `arm_l_end_link` の座標) |
 | 画像 | `Camera({kHeadColor, kHeadDepth, kHandLeftColor, kHandLeftDepth})`、`GetLatestImage` / `GetNearestImage`、`GetCameraIntrinsic` |
 | カメラの取り付け姿勢 | `TF::GetTfFromSensor` (`kHeadRGBDToHeadLink3`、`kLeftHandRGBDToArmLEndLink`、深度→カラー) |
 
 関節剛性は GDK の範囲 (関節 1〜3: 50〜500、関節 4: 60〜600、関節 5〜7: 30〜300) に収めて送ります。
 設定の既定値は `[300, 300, 300, 360, 150, 150, 150]` です。
+
+## トルクを送らない理由 (GDK の資料)
+
+GDK 4.2.5 の資料に「トルク制御はできない」と書いた一文はありません。次の点から、公開 API の範囲では
+関節トルクを指令できないと判断しました。根拠の表と重力補償の分担は
+[資料ページ](https://mamoru1126.github.io/agibot_g2_control/#torque) にまとめています。
+
+- C++ Robot API の `SetControlMode()` が受け付けるのは 1 (関節位置)、2 (直交空間インピーダンス)、
+  3 (関節インピーダンス) だけ
+- `Robot` クラスの指令系の関数、Python の Robot / Env、ROS 2 の Control トピックの引数は、どれも関節角・速度・手先の姿勢。
+  トルクは状態 (`effort`、`arm_disturbance_force` など) とトルクセンサーの零点校正にしか出てこない
+- 同じページの「Force-control workflow」に、インピーダンス制御ではコントローラが「本体 + 手先の負荷」の動力学で
+  重力補償を行うとある。負荷は `SetPayload` で渡す
+- `SetJointImpedance` で使われるのは kp だけで、ki / kv はまだ無効 (減衰は外から決められない)
+
+資料: <https://support.agibot.com/?gdk_version=4.2.5&robot=g2&lang=en#contents/reference/cpp/robot.md>
 
 ## 実機で確かめること
 
@@ -107,3 +124,14 @@ source ~/.cache/agibot/app/env.sh
 5. **トースターの位置**: 設定ファイルの値をそのまま使います。数 mm の誤差で庫内の縁に当たる可能性があります。
 6. **外力の判定**: 想定外の接触は、関節トルク (effort) から重力分を引いた値が 6 N·m を超えたときに検出します
    (`task.contact_torque_threshold`)。実機の effort のノイズに合わせて調整してください。
+   GDK が返す関節ごとの外力 (`GetMotionControlStatus` の `arm_disturbance_force`) と並べて見ると決めやすくなります。
+7. **衝突検知が働いたあと**: ロボットの衝突検知が働くと、制御モードが位置制御 (1) に切り替わります。
+   `MoveArmJointServo` はモード 1 でも使えるため、アプリが目標を送り続けると位置制御のまま追いかける可能性があります。
+   今のアプリは制御モードを見ていないので、`control_mode` が 3 でなくなったら止める確認を足す予定です。
+8. **負荷を設定する順番**: 資料の手順は `SetPayload` → `SetControlMode(3)` → `SetJointImpedance` です。
+   今のアプリは準備の段階で `SetPayload(0)` を最後に呼んでいるので、資料の順に直す予定です。
+9. **腕の指令の長さ**: 資料では `MoveArmJointServo` の positions は 7 個 (片腕) か 14 個 (両腕)、
+   control_group は 0 が左腕、2 が両腕です。今のアプリは control_group=0 に 14 個 (後半は右腕の保持) を渡しています。
+   受け付けられない場合は 7 個に直してください。
+10. **動きの硬さ**: 実機の減衰は外から設定できず、値も分かりません。シミュレーションの減衰は
+    こちらで決めた値です (`sim.joint_damping`)。最初は速度をさらに下げて動かしてください。
