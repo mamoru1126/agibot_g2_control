@@ -385,7 +385,7 @@ footer { margin-top: 5rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
 
 <section id="torque" aria-labelledby="h-torque">
   <h2 id="h-torque">トルクを送らない理由と重力補償</h2>
-  <p>最初の依頼は「Pinocchio で重力補償まで計算してトルクを指令する」でした。GDK 4.2.5 の公開資料には関節トルクを指令する口がないため、アプリはトルクを送らず、関節の目標・剛性・負荷だけを渡して、重力補償はロボットのコントローラに任せています。以下は 2026-12-21 に資料を読み直して確かめた内容です。</p>
+  <p>最初の依頼は「Pinocchio で重力補償まで計算してトルクを指令する」でした。GDK 4.2.5 の公開資料には関節トルクを指令する口がないため、アプリはトルクを送らず、関節の目標・剛性・ペイロード (つかんでいる物) だけを渡して、重力補償はロボットのコントローラに任せています。以下は 2026-12-21 に資料を読み直して確かめた内容です。</p>
   <p>資料に「トルク制御はできない」と書いた一文はありません。制御モードの一覧、指令を受け取る関数とトピックの引数、力制御の説明の 3 つから判断しました。</p>
 
   <h3>資料のどこを見たか</h3>
@@ -394,9 +394,9 @@ footer { margin-top: 5rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
     <tbody>
       <tr><td>C++ Robot API の <code>SetControlMode()</code> (control_mode の値の表)</td><td data-label="書かれていること">受け付けるのは 1 (関節位置制御、PD / 軌道)、2 (直交空間インピーダンス・力制御)、3 (関節インピーダンス・力制御) の 3 つだけ</td><td data-label="読み取ったこと">トルクを指令するモードがない</td></tr>
       <tr><td>同じページの <code>Robot</code> クラスの 35 関数</td><td data-label="書かれていること">指令を出す関数 (<code>JointControl</code>、<code>MoveArmJoint</code>、<code>JointServoControl</code>、<code>MoveArmJointServo</code>、<code>EndEffectorPoseControl</code>、<code>MoveEEPos</code>、<code>MoveEndEffectorJoint</code> など) の引数は、関節角・速度・手先の姿勢。トルクが出てくるのは状態の側 (関節の <code>effort</code>、関節ごとの外力 <code>arm_disturbance_force</code>、手先のレンチ) と、トルクセンサーの零点校正 <code>TorqueSensorCalibration</code> だけ</td><td data-label="読み取ったこと">トルクは読めるが、送る口がない</td></tr>
-      <tr><td>同じページの「About motion control modes」の「Force-control workflow」</td><td data-label="書かれていること">インピーダンス制御 (モード 2 と 3) では、コントローラが「本体 + 手先の負荷」の動力学をもとに重力補償と柔らかい追従を行う。手順は、負荷の設定 → モードの切り替え → 剛性の設定 → 目標の送信</td><td data-label="読み取ったこと">重力補償はロボット側の仕事。アプリが渡すのは目標・剛性・負荷</td></tr>
+      <tr><td>同じページの「About motion control modes」の「Force-control workflow」</td><td data-label="書かれていること">インピーダンス制御 (モード 2 と 3) では、コントローラが「本体 + 手先のペイロード」の動力学をもとに重力補償と柔らかい追従を行う。手順は、ペイロードの設定 → モードの切り替え → 剛性の設定 → 目標の送信</td><td data-label="読み取ったこと">重力補償はロボット側の仕事。アプリが渡すのは目標・剛性・ペイロード</td></tr>
       <tr><td><code>SetJointImpedance()</code></td><td data-label="書かれていること">使われるのは kp (剛性) だけで、ki と kv はまだ有効でない。kp の推奨範囲は関節 1〜3 が 50〜500、4 が 60〜600、5〜7 が 30〜300 N·m/rad</td><td data-label="読み取ったこと">減衰も外からは決められない</td></tr>
-      <tr><td><code>SetPayload()</code></td><td data-label="書かれていること">負荷の値はコントローラの動力学補償に入り、力制御で重力補償が正しく働く前提になる。重心と慣性は <code>end_link</code> (フランジの中心) の座標で渡す。短い搬送では、持ち上げる前に設定し、置いたら 0 に戻す</td><td data-label="読み取ったこと">重力補償に負荷を足すのはこの関数</td></tr>
+      <tr><td><code>SetPayload()</code></td><td data-label="書かれていること">ペイロードの値はコントローラの動力学補償に入り、力制御で重力補償が正しく働く前提になる。重心と慣性は <code>end_link</code> (フランジの中心) の座標で渡す。短い搬送では、持ち上げる前に設定し、置いたら 0 に戻す</td><td data-label="読み取ったこと">重力補償にペイロードを足すのはこの関数</td></tr>
       <tr><td>Python の Robot API と Env API</td><td data-label="書かれていること">Robot は C++ と同じ関数と制御モード。Env の <code>execute_trajectory</code> が受け付けるのは関節角 (JOINT_ABS) と手先の姿勢 (EEF_ABS)</td><td data-label="読み取ったこと">C++ と同じ</td></tr>
       <tr><td>ROS 2 の Control topics</td><td data-label="書かれていること">指令は <code>/gdk/joint_pos_request</code>、<code>/gdk/joint_control</code>、<code>/gdk/joint_control_low_delay</code> で、中身は関節角 (速度の欄は予約)。トルク (effort) は <code>/gdk/joint_state</code> の状態にだけある</td><td data-label="読み取ったこと">C++ と同じ</td></tr>
     </tbody>
@@ -411,11 +411,12 @@ footer { margin-top: 5rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
   </ul>
 
   <h3>重力補償の分担</h3>
+  <p>ペイロードは、手先でつかんでいる物の質量・重心・慣性のことです。このアプリではパン (40 g) だけを指し、グリッパー自体は含めません。資料が「何も持っていないときは 0 にする」としているので、グリッパーの重さはロボット側のモデルに入っていると読んでいます。シミュレーションでも、左グリッパーの約 0.62 kg は URDF に入っていて、もともと g(q) に含まれます。パンは軽く、腕の付け根からパンまで水平に 0.5 m ほどとすると、肩の関節にかかるのは最大 0.2 N·m 程度です。</p>
   <table class="plain">
     <thead><tr><th scope="col">環境</th><th scope="col">重力を補償するもの</th><th scope="col">アプリがすること</th></tr></thead>
     <tbody>
-      <tr><td>実機</td><td data-label="重力を補償するもの">ロボットのコントローラ。本体の動力学モデルに、<code>SetPayload</code> で伝えた負荷を足して補償する</td><td data-label="アプリがすること">パンをつかんだら <code>SetPayload</code> で 40 g を伝え (重心は <code>arm_l_end_link</code> の座標、慣性は半径 3.5 cm の球で近似)、離したら 0 に戻す</td></tr>
-      <tr><td>Isaac Sim</td><td data-label="重力を補償するもの">アプリの <code>SimulatedG2Controller</code>。Pinocchio で g(q) を計算し (<code>setPayload</code> の負荷も含める)、位置の目標と一緒に <code>/g2_sim/joint_command</code> の effort 欄で送る。ランチャーが物理ステップごとに関節に加える</td><td data-label="アプリがすること">実機と同じ <code>setPayload</code> を呼ぶだけ</td></tr>
+      <tr><td>実機</td><td data-label="重力を補償するもの">ロボットのコントローラ。本体の動力学モデルに、<code>SetPayload</code> で伝えたペイロードを足して補償する</td><td data-label="アプリがすること">パンをつかんだら <code>SetPayload</code> で 40 g を伝え (重心は <code>arm_l_end_link</code> の座標、慣性は半径 3.5 cm の球で近似)、離したら 0 に戻す</td></tr>
+      <tr><td>Isaac Sim</td><td data-label="重力を補償するもの">アプリの <code>SimulatedG2Controller</code>。Pinocchio で g(q) を計算し (<code>setPayload</code> のペイロードも含める)、位置の目標と一緒に <code>/g2_sim/joint_command</code> の effort 欄で送る。ランチャーが物理ステップごとに関節に加える</td><td data-label="アプリがすること">実機と同じ <code>setPayload</code> を呼ぶだけ</td></tr>
       <tr><td>モック</td><td data-label="重力を補償するもの">同じ <code>SimulatedG2Controller</code> の g(q) を、1 kHz で積分する腕のモデルに加える</td><td data-label="アプリがすること">同じ</td></tr>
     </tbody>
   </table>
@@ -426,7 +427,7 @@ footer { margin-top: 5rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
     <li><strong>衝突検知</strong>: ロボットのコントローラには衝突検知があります (<code>SetCollisionDetectionConfig</code>)。有効なら各関節の外乱を監視し、閾値を超えると位置制御 (モード 1) に切り替えて今の動作を止めます。決めた時間 (<code>checkout_timeout_ms</code>) の間に新しい衝突がなければ、元のモードに戻ります。低遅延モードの <code>MoveArmJointServo</code> ではこの保護が効きません。アプリは通常モードで送っていて、衝突検知の設定は変えていません。</li>
     <li><strong>モードと剛性の持ち越し</strong>: 切り替えた制御モードは、次に切り替えるか再起動するまで続きます。剛性の設定は再起動で消えます。アプリは開始のたびに両方を送っています。</li>
   </ul>
-  <p>資料と今のアプリで食い違う点 (負荷を設定する順番など) は、<a href="#to-real">実機に移すときに確かめること</a>に入れました。</p>
+  <p>資料と今のアプリで食い違う点 (ペイロードを設定する順番など) は、<a href="#to-real">実機に移すときに確かめること</a>に入れました。</p>
 </section>
 
 <section id="interface" aria-labelledby="h-interface">
@@ -551,7 +552,7 @@ footer { margin-top: 5rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
       <tr>
         <td class="sim" data-label="Isaac Sim">アプリが Pinocchio で g(q) を計算して effort 欄で送り、ランチャーが物理ステップごとに加える</td>
         <td class="con"><strong>重力補償</strong>関数はない<br>アプリはトルクを指令しない</td>
-        <td class="real" data-label="実機">ロボットのコントローラが「本体 + <code>SetPayload</code> の負荷」の動力学で行う (<a href="#torque">根拠</a>)</td>
+        <td class="real" data-label="実機">ロボットのコントローラが「本体 + <code>SetPayload</code> のペイロード」の動力学で行う (<a href="#torque">根拠</a>)</td>
       </tr>
       <tr>
         <td class="sim" data-label="Isaac Sim">g(q) の計算にパンの質量を足す</td>
@@ -637,7 +638,7 @@ footer { margin-top: 5rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
     <li><strong>トースターの位置</strong>: カメラでは推定せず、設定ファイルの値を使います。数 mm の誤差で庫内の縁に当たりうるので、実測して書きます。</li>
     <li><strong>外力の閾値</strong>: 実機の関節トルクはセンサーの値で、シミュレーションでは制御則から作った値です。6 N·m の閾値は実機のノイズに合わせて調整します。GDK が返す関節ごとの外力 (<code>arm_disturbance_force</code>) と、アプリの推定 (effort − g(q)) を並べて見ると決めやすくなります。</li>
     <li><strong>動きの硬さ</strong>: 実機の減衰は外から設定できず (kv は無効)、値も分かりません。シミュレーションの減衰はこちらで決めた値です。最初は速度 (関節 0.6 rad/s、直線 0.05 m/s) をさらに下げます。</li>
-    <li><strong>負荷を設定する順番</strong>: 資料の手順は <code>SetPayload</code> → <code>SetControlMode(3)</code> → <code>SetJointImpedance</code> ですが、今のアプリは準備の段階で <code>SetPayload(0)</code> を最後に呼んでいます。資料の順に直します。</li>
+    <li><strong>ペイロードを設定する順番</strong>: 資料の手順は <code>SetPayload</code> → <code>SetControlMode(3)</code> → <code>SetJointImpedance</code> ですが、今のアプリは準備の段階で <code>SetPayload(0)</code> を最後に呼んでいます。資料の順に直します。</li>
     <li><strong>腕の指令の長さ</strong>: 資料では <code>MoveArmJointServo</code> の positions は 7 個 (片腕) か 14 個 (両腕) で、control_group は 0 が左腕、2 が両腕です。今のアプリは control_group=0 に 14 個 (後半は右腕の保持) を渡しています。これが受け付けられるかは資料から読み取れないので、拒否されたら 7 個に直します。</li>
     <li><strong>時計</strong>: 実機は PC の時計で 100 Hz を刻みます。GDK とのやりとりが遅れると、追従誤差として現れます。</li>
     <li><strong>衝突への備え</strong>: ロボットのコントローラには衝突検知があるので、開始前に <code>GetCollisionDetectionConfig</code> で有効になっているかを確かめます。アプリの側では、計画の干渉チェックで前もって避け、動作中は追従誤差・外力・非常停止の監視で止めます。非常停止を手元に置き、腕の届く範囲に人がいない状態で、開始前の確認に答えてから始めます。</li>
@@ -743,7 +744,7 @@ footer { margin-top: 5rem; padding-top: 1.4rem; border-top: 1px solid var(--rule
     <li><a href="https://github.com/mamoru1126/agibot_g2_control/blob/master/docs/isaac_sim.md">Isaac Sim での実行</a>: Docker での起動、映像の見方と録画、自己衝突の段階確認</li>
     <li><a href="https://github.com/mamoru1126/agibot_g2_control/blob/master/docs/real_robot.md">実機での実行</a>: GDK を使うビルド、develop モード、動かす前の確認</li>
     <li><a href="https://github.com/mamoru1126/agibot_g2_control/blob/master/log/2026-12-18-g2-self-collision.md">自己干渉の調査記録</a>: 解析と Isaac Sim での確認の詳細</li>
-    <li><a href="https://support.agibot.com/?gdk_version=4.2.5&amp;robot=g2&amp;lang=en#contents/reference/cpp/robot.md">GDK 4.2.5 の C++ Robot API</a> (AgiBot): 制御モード、インピーダンス、負荷、衝突検知の説明</li>
+    <li><a href="https://support.agibot.com/?gdk_version=4.2.5&amp;robot=g2&amp;lang=en#contents/reference/cpp/robot.md">GDK 4.2.5 の C++ Robot API</a> (AgiBot): 制御モード、インピーダンス、ペイロード、衝突検知の説明</li>
   </ul>
 </section>
 

@@ -105,8 +105,8 @@ GDK 4.2.5 の資料に「トルク制御はできない」と書いた一文は�
   3 (関節インピーダンス) だけ
 - `Robot` クラスの指令系の関数、Python の Robot / Env、ROS 2 の Control トピックの引数は、どれも関節角・速度・手先の姿勢。
   トルクは状態 (`effort`、`arm_disturbance_force` など) とトルクセンサーの零点校正にしか出てこない
-- 同じページの「Force-control workflow」に、インピーダンス制御ではコントローラが「本体 + 手先の負荷」の動力学で
-  重力補償を行うとある。負荷は `SetPayload` で渡す
+- 同じページの「Force-control workflow」に、インピーダンス制御ではコントローラが「本体 + 手先のペイロード」の動力学で
+  重力補償を行うとある。ペイロード (つかんでいる物の質量・重心・慣性) は `SetPayload` で渡す
 - `SetJointImpedance` で使われるのは kp だけで、ki / kv はまだ無効 (減衰は外から決められない)
 
 資料: <https://support.agibot.com/?gdk_version=4.2.5&robot=g2&lang=en#contents/reference/cpp/robot.md>
@@ -128,7 +128,7 @@ GDK 4.2.5 の資料に「トルク制御はできない」と書いた一文は�
 7. **衝突検知が働いたあと**: ロボットの衝突検知が働くと、制御モードが位置制御 (1) に切り替わります。
    `MoveArmJointServo` はモード 1 でも使えるため、アプリが目標を送り続けると位置制御のまま追いかける可能性があります。
    今のアプリは制御モードを見ていないので、`control_mode` が 3 でなくなったら止める確認を足す予定です。
-8. **負荷を設定する順番**: 資料の手順は `SetPayload` → `SetControlMode(3)` → `SetJointImpedance` です。
+8. **ペイロードを設定する順番**: 資料の手順は `SetPayload` → `SetControlMode(3)` → `SetJointImpedance` です。
    今のアプリは準備の段階で `SetPayload(0)` を最後に呼んでいるので、資料の順に直す予定です。
 9. **腕の指令の長さ**: 資料では `MoveArmJointServo` の positions は 7 個 (片腕) か 14 個 (両腕)、
    control_group は 0 が左腕、2 が両腕です。今のアプリは control_group=0 に 14 個 (後半は右腕の保持) を渡しています。
